@@ -18,7 +18,7 @@ import pytest
 from fake_providers import FakeAnthropic, FakeChat, text
 from fake_ws import GUID, FakeResponsesWS, _frame, _read_frame
 from fakes import FakeResponses, load_runtime, make_session, say, transcript
-from freehand.runtime import providers
+from dwicode.runtime import providers
 
 PING = b'event: ping\ndata: {"type": "ping"}\n\n'
 COMMENT = b": keep-alive\n\n"
@@ -83,8 +83,8 @@ def quick(mod):
 
 def anthropic(tmp_path, monkeypatch):
     srv = FakeAnthropic([[text("done")]])
-    monkeypatch.setenv("FH_ANTHROPIC_KEY", "sk-ant-test")
-    h = make_session(tmp_path, srv.url, provider="anthropic", api_key_env="FH_ANTHROPIC_KEY", model="claude-opus-5-5",
+    monkeypatch.setenv("DW_ANTHROPIC_KEY", "sk-ant-test")
+    h = make_session(tmp_path, srv.url, provider="anthropic", api_key_env="DW_ANTHROPIC_KEY", model="claude-opus-5-5",
                      pricing_per_token=None, stream_idle_timeout_ms=300)
     head = _event("message_start", {"type": "message_start", "message": {
         "id": "msg_0", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": [],

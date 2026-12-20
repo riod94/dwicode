@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 const { install } = require("../desktop/development");
-const root = fs.mkdtempSync(path.join(os.tmpdir(), "freehand-ui-source-"));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "dwicode-ui-source-"));
 
 async function check() {
   fs.writeFileSync(path.join(root, "index.html"), "current page");
@@ -76,24 +76,24 @@ async function check() {
   assert.equal(await upstream.text(), "data: hi\n");
 
   const main = fs.readFileSync(path.join(__dirname, "..", "desktop", "main.js"), "utf8");
-  const accessible = new Set(["/repo/.venv/bin/freehand", "/resources/freehand/freehand", "/installed/freehand"]);
+  const accessible = new Set(["/repo/.venv/bin/dwicode", "/resources/dwicode/dwicode", "/installed/dwicode"]);
   const context = vm.createContext({ __dirname: "/repo/desktop", path, os, app: { isPackaged: false },
     process: { env: { PATH: "/installed" }, platform: "darwin", resourcesPath: "/resources" },
     fs: { constants: { X_OK: 1 }, accessSync(file) { if (!accessible.has(file)) throw new Error("missing"); } },
     readState: () => ({}),
   });
-  vm.runInContext(main.slice(main.indexOf("function findFreehand()"), main.indexOf("const statePath =")), context);
-  const cli = () => vm.runInContext("findFreehand()", context);
-  assert.equal(cli(), "/repo/.venv/bin/freehand");
-  context.process.env.FREEHAND_BIN = "/explicit/freehand";
-  assert.equal(cli(), "/explicit/freehand");
-  delete context.process.env.FREEHAND_BIN;
+  vm.runInContext(main.slice(main.indexOf("function findDwicode()"), main.indexOf("const statePath =")), context);
+  const cli = () => vm.runInContext("findDwicode()", context);
+  assert.equal(cli(), "/repo/.venv/bin/dwicode");
+  context.process.env.DWICODE_BIN = "/explicit/dwicode";
+  assert.equal(cli(), "/explicit/dwicode");
+  delete context.process.env.DWICODE_BIN;
   context.app.isPackaged = true;
-  assert.equal(cli(), "/resources/freehand/freehand");
+  assert.equal(cli(), "/resources/dwicode/dwicode");
   context.app.isPackaged = false;
-  accessible.delete("/repo/.venv/bin/freehand");
-  accessible.delete("/resources/freehand/freehand");
-  assert.equal(cli(), "/installed/freehand");
+  accessible.delete("/repo/.venv/bin/dwicode");
+  accessible.delete("/resources/dwicode/dwicode");
+  assert.equal(cli(), "/installed/dwicode");
 
   let setShortcuts, remembered;
   const shortcuts = vm.createContext({ trusted: () => true, buildMenu() {},

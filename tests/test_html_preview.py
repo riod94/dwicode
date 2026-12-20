@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from freehand import html_preview, server
+from dwicode import html_preview, server
 import test_web_files as files
 
 client = files.client

@@ -1,29 +1,29 @@
-# Freehand desktop
+# Dwicode desktop
 
-A window around `freehand web`. The Electron shell has no agent logic: released builds include the CLI, while a
-development checkout prefers its own `.venv` CLI, then an installed `freehand`. It asks for the background server
-(`freehand web --background`, which starts one when there
-is none) and shows its page. Sessions, settings and credentials are the ones the terminal uses (`~/.freehand`), so
+A window around `dwicode web`. The Electron shell has no agent logic: released builds include the CLI, while a
+development checkout prefers its own `.venv` CLI, then an installed `dwicode`. It asks for the background server
+(`dwicode web --background`, which starts one when there
+is none) and shows its page. Sessions, settings and credentials are the ones the terminal uses (`~/.dwicode`), so
 a session started in one can be continued in the other.
 
 The server outlives the app: quitting the app, or closing its window, leaves running turns running, and opening it
-again shows them where they are. It is found through `~/.freehand/web.json` (address and token, readable by your
+again shows them where they are. It is found through `~/.dwicode/web.json` (address and token, readable by your
 account only), ends by itself after ten minutes with nothing running and no window open, and is replaced by the
-next start when Freehand was updated, unless something is running in it.
+next start when Dwicode was updated, unless something is running in it.
 
 ```
-desktop app (Electron)  ──asks──▶  freehand web --background  ──▶  http://127.0.0.1:<port>/?token=…
+desktop app (Electron)  ──asks──▶  dwicode web --background  ──▶  http://127.0.0.1:<port>/?token=…
         │                                   │
-        └──────── shows the page ◀──────────┘   src/freehand/web/ (the same page a browser gets)
+        └──────── shows the page ◀──────────┘   src/dwicode/web/ (the same page a browser gets)
 ```
 
 The app starts in **No project** when no folder was selected before. Each new session then gets a persistent
-working directory under `~/.freehand/workspaces/`; reopening a session keeps its files. Select a project or
+working directory under `~/.dwicode/workspaces/`; reopening a session keeps its files. Select a project or
 **No project** in the sidebar to switch. The selection is remembered across app restarts.
 
 Local Markdown file links in replies open in the default application. The adjacent `⋯` or right-click menu
 provides **Show in Finder**, **Open in Preview** (PDFs and images on macOS), **Download**, and **Copy path**.
-These actions use the shared local server API, so they also work in `freehand web`; no new desktop bridge is needed.
+These actions use the shared local server API, so they also work in `dwicode web`; no new desktop bridge is needed.
 
 ## Supported platforms
 
@@ -32,53 +32,54 @@ macOS runners and Ubuntu 24.04; Linux packaging produces AppImage, deb and x86_6
 RPM packages are intended for Fedora users; the build matrix does not test every Linux distribution.
 Linux ARM64 desktop builds are not covered by the release matrix. **Native Windows: coming soon.**
 The CLI and web interface support macOS and Linux, including Linux under WSL2; WSL2 desktop GUI builds are not a
-release target. The published 0.1.1 macOS previews are ad-hoc signed, not Developer ID signed/notarized;
-install them manually. See the update and release requirements below.
+release target. This fork has no published desktop builds yet: build and install one from source. Upstream's
+0.1.1 macOS previews were ad-hoc signed, not Developer ID signed/notarized, and are installed manually. See
+the update and release requirements below.
 
 ## Install the RPM on Fedora
 
-Download the `freehand-desktop-VERSION.x86_64.rpm` asset from
-[GitHub Releases](https://github.com/microsoft/FreeHand/releases) when available, replacing `VERSION` below with
+Download the `dwicode-desktop-VERSION.x86_64.rpm` asset from
+[GitHub Releases](https://github.com/riod94/dwicode/releases) when available, replacing `VERSION` below with
 that release's version. Install it with dnf so dependencies and installed files are managed by the system:
 
 ```sh
-sudo dnf install ./freehand-desktop-VERSION.x86_64.rpm
-rpm -q freehand-desktop                  # show the installed version
-sudo dnf remove freehand-desktop         # uninstall the app
+sudo dnf install ./dwicode-desktop-VERSION.x86_64.rpm
+rpm -q dwicode-desktop                  # show the installed version
+sudo dnf remove dwicode-desktop         # uninstall the app
 ```
 
-Launch **Freehand** from your desktop's application menu. The package includes the CLI; no separate Python or Node
+Launch **Dwicode** from your desktop's application menu. The package includes the CLI; no separate Python or Node
 installation is needed. A newer downloaded RPM can be installed with the same `dnf install ./...rpm` command.
 These are standalone release assets, not a configured dnf repository. Uninstalling the package does not delete your
-sessions and credentials in `~/.freehand`.
+sessions and credentials in `~/.dwicode`.
 
 ## Run from source
 
-Needs Node 22.12 or later and `freehand` installed (`freehand --version` works in a terminal).
+Needs Node 22.12 or later and `dwicode` installed (`dwicode --version` works in a terminal).
 
 ```bash
 cd desktop
 npm install
-npm start          # FREEHAND_BIN=/path/to/freehand npm start   uses a particular build
+npm start          # DWICODE_BIN=/path/to/dwicode npm start   uses a particular build
 npm run smoke      # loads the page in a hidden window, prints one JSON line about it, quits
 ```
 
-`npm start` reads UI files from this checkout's `src/freehand/web/`, including when the background service is busy
+`npm start` reads UI files from this checkout's `src/dwicode/web/`, including when the background service is busy
 and still running an older build. Reopen or reload the window after UI edits. Authentication and API requests still
 go to the shared service, so running turns and terminals keep working. Packaged apps use their bundled UI snapshot;
 Python/backend edits take effect when the service can restart after its running work finishes.
 
-`FREEHAND_DESKTOP_SHOT=/path/to/window.png npm run smoke` also saves a picture of the window.
+`DWICODE_DESKTOP_SHOT=/path/to/window.png npm run smoke` also saves a picture of the window.
 
 ## Build the app
 
 ```bash
-npm run app        # desktop/dist/mac-arm64/Freehand.app (or the unpacked app for your system); no installer
+npm run app        # desktop/dist/mac-arm64/Dwicode.app (or the unpacked app for your system); no installer
 ```
 
 `npm run app` is a development build: macOS uses an ad-hoc signature with hardened runtime disabled so Electron's
 frameworks can load without a Developer ID team. Do not distribute this build as a signed release.
-A reply that finishes while the app is in the background is announced by Freehand's own card in the top right
+A reply that finishes while the app is in the background is announced by Dwicode's own card in the top right
 corner (`notice.js`, `notice.html`), not a system notification: macOS delivers none to a build without an Apple
 team signature. A click on the card opens its session.
 
@@ -94,7 +95,7 @@ npm run dist       # dmg and zip on macOS, AppImage, deb and rpm on Linux, in de
 
 `build/icon.png` is the logo's square icon, edge to edge, for Linux and Windows. `build/icon-mac.png` is the same
 icon at 824 of 1024 pixels with a soft shadow, the margin every macOS icon has: without it the Dock's icon looks
-larger than its neighbours. Both are generated from `src/freehand/web/favicon.svg`;
+larger than its neighbours. Both are generated from `src/dwicode/web/favicon.svg`;
 regenerate them from the repository root with `uv run --no-project desktop/scripts/render-icons.py`.
 
 For signed distribution, supply your Developer ID and notarization credentials and run the explicit release
@@ -103,7 +104,7 @@ merely building an installer does not establish a working public update feed.
 
 ## What the app adds to the page
 
-`preload.js` gives the page a small `window.freehandDesktop`:
+`preload.js` gives the page a small `window.dwicodeDesktop`:
 
 - `pickFolder()`: the system's folder dialog, for "Open another folder…" (in a browser that asks for a path
   instead). The folder is where the app starts next time.
@@ -119,8 +120,8 @@ away from the local page.
 
 ## Self-contained workbench builds
 
-Release packages include a frozen Python CLI under `Resources/freehand/`; end users do not need Python, uv,
-Node or a separately installed `freehand`. `FREEHAND_BIN` still overrides it for development. Building from source
+Release packages include a frozen Python CLI under `Resources/dwicode/`; end users do not need Python, uv,
+Node or a separately installed `dwicode`. `DWICODE_BIN` still overrides it for development. Building from source
 requires uv, Node and the target OS/architecture:
 
 ```sh
@@ -179,15 +180,16 @@ startup; development windows do not check.
   errors leave the app open. An installer rejection after shutdown attempts to reconnect the local service, with
   **Service Health & Recovery** available if that fails. Discovery failures are not reported as “up to date”.
 
-**Bootstrapping old previews:** 0.1.0/0.1.1 already shipped with the old updater. Install the first release containing
-this update-chain fix manually; changing the workflow cannot repair code in those installed copies. Developer ID
-credentials and a signed-to-signed upgrade test on clean target machines are still required before claiming that
-macOS automatic updates have shipped successfully. The offline checks do not substitute for that test.
+**Installed upstream previews:** upstream 0.1.0/0.1.1 copies carry the old updater and point at the upstream feed.
+Replace them with a manual install of this fork's first release; changing the workflow cannot repair code in
+those installed copies. Developer ID credentials and a signed-to-signed upgrade test on clean target machines
+are still required before claiming that macOS automatic updates have shipped successfully. The offline checks
+do not substitute for that test.
 
 The app offers startup retry, a development CLI picker, data-folder access, and **Help → Service Health & Recovery**.
 The server stores drafts/preferences independently of the HTTP port. Desktop changes also have a private local
 write-ahead backup until the service acknowledges them. Service restart preserves saved conversations and drafts,
 refuses to interrupt model turns, and closes integrated terminals. The recovery copy is in Electron's user-data
-folder; ordinary session/credential data remains under `FREEHAND_HOME` (normally `~/.freehand`).
+folder; ordinary session/credential data remains under `DWICODE_HOME` (normally `~/.dwicode`).
 
 See [the workbench guide](../docs/workbench.md) for all panels and their safety/compatibility boundaries.

@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from freehand import server
+from dwicode import server
 
 
 @pytest.mark.parametrize("case", [

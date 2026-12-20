@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from freehand import connections, session, ui
+from dwicode import connections, session, ui
 import test_connections as conn
 import test_workbench as wb
 

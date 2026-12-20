@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 import test_server
-from freehand import control, session
+from dwicode import control, session
 
 client = test_server.client
 

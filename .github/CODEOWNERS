@@ -1,12 +1,12 @@
 # Model-facing and benchmark-sensitive runtime core
-/src/freehand/prompt.md @ClarenceStark
-/src/freehand/runtime/ @ClarenceStark
-/src/freehand/integrations/harbor.py @ClarenceStark
+/src/dwicode/prompt.md @riod94
+/src/dwicode/runtime/ @riod94
+/src/dwicode/integrations/harbor.py @riod94
 
 # CI, release pipelines, installers, and packaging supply chain
-/.github/ @ClarenceStark
-/install.sh @ClarenceStark
-/pyproject.toml @ClarenceStark
-/uv.lock @ClarenceStark
-/desktop/package.json @ClarenceStark
-/desktop/package-lock.json @ClarenceStark
+/.github/ @riod94
+/install.sh @riod94
+/pyproject.toml @riod94
+/uv.lock @riod94
+/desktop/package.json @riod94
+/desktop/package-lock.json @riod94

@@ -6,8 +6,8 @@ import json
 import pytest
 
 import test_server as api
-from freehand import session
-from freehand.runtime import progress
+from dwicode import session
+from dwicode.runtime import progress
 
 client = api.client
 
@@ -33,7 +33,7 @@ def test_default_is_on_and_new_sessions_inherit_the_explicit_choice(client, tmp_
 
 
 def test_headless_and_older_sessions_stay_off(tmp_path):
-    from freehand.runtime.agent import Agent
+    from dwicode.runtime.agent import Agent
 
     d = session.create(tmp_path, interactive=False)
     assert "progress_updates" not in json.loads((d / "config.json").read_text())

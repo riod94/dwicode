@@ -1,15 +1,15 @@
 {
-  "name": "freehand-desktop",
-  "productName": "Freehand",
+  "name": "dwicode-desktop",
+  "productName": "Dwicode",
   "version": "0.1.5",
-  "description": "A local-first AI workbench with a bundled Freehand CLI.",
-  "homepage": "https://github.com/microsoft/FreeHand",
+  "description": "A local-first AI workbench with a bundled Dwicode CLI.",
+  "homepage": "https://github.com/riod94/dwicode",
   "license": "MIT",
   "private": true,
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "smoke": "FREEHAND_DESKTOP_SMOKE=1 electron .",
+    "smoke": "DWICODE_DESKTOP_SMOKE=1 electron .",
     "app": "npm run bundle:cli && node scripts/dev-app.js",
     "dist": "npm run bundle:cli && electron-builder",
     "bundle:cli": "sh scripts/bundle-cli.sh",
@@ -22,7 +22,7 @@
     "js-yaml": "^4.3.2"
   },
   "build": {
-    "appId": "com.microsoft.freehand",
+    "appId": "dwicode.desktop",
     "files": [
       "main.js",
       "preload.js",
@@ -50,7 +50,7 @@
     "linux": {
       "icon": "build/icon.png",
       "category": "Development",
-      "maintainer": "Microsoft Corporation",
+      "maintainer": "Dwicode contributors",
       "target": [
         "AppImage",
         "deb",
@@ -59,8 +59,8 @@
     },
     "extraResources": [
       {
-        "from": "runtime/freehand",
-        "to": "freehand",
+        "from": "runtime/dwicode",
+        "to": "dwicode",
         "filter": [
           "**/*"
         ]
@@ -69,8 +69,8 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "microsoft",
-        "repo": "FreeHand",
+        "owner": "riod94",
+        "repo": "dwicode",
         "releaseType": "draft",
         "channel": "latest"
       }
@@ -80,7 +80,7 @@
     "electron-updater": "^6.6.2",
     "semver": "^7.8.6"
   },
-  "author": "Microsoft Corporation",
+  "author": "Dwicode contributors",
   "overrides": {
     "minimatch@>=7 <11.0.1": "^11.0.10",
     "semver@>=7 <7.8.6": "$semver",
@@ -89,6 +89,6 @@
   "engines": {
     "node": ">=22.12.0"
   },
-  "freehandUpdateChannel": "preview",
-  "freehandMacSigned": false
+  "dwicodeUpdateChannel": "preview",
+  "dwicodeMacSigned": false
 }

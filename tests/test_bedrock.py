@@ -9,9 +9,9 @@ import pytest
 
 from fake_providers import FakeAnthropic, FakeChat, text
 from fakes import load_runtime, make_session, meta
-from freehand import cli, connections, server, session
-from freehand.runtime import auth, providers
-from freehand.workbench import WorkbenchError
+from dwicode import cli, connections, server, session
+from dwicode.runtime import auth, providers
+from dwicode.workbench import WorkbenchError
 
 KEY = "bedrock-key-never-shown"
 

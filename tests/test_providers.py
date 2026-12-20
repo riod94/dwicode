@@ -8,14 +8,14 @@ import pytest
 
 from fake_providers import FakeAnthropic, FakeChat, text, thinking, tool_use
 from fakes import expected_prompt, load_runtime, make_session, meta, transcript
-from freehand import session
-from freehand.runtime import providers
+from dwicode import session
+from dwicode.runtime import providers
 
 
 def anthropic_session(tmp_path, url, monkeypatch, **cfg):
-    monkeypatch.setenv("FH_ANTHROPIC_KEY", "sk-ant-test")
+    monkeypatch.setenv("DW_ANTHROPIC_KEY", "sk-ant-test")
     cfg = {"model": "claude-opus-5-5", **cfg}
-    return make_session(tmp_path, url, provider="anthropic", api_key_env="FH_ANTHROPIC_KEY", pricing_per_token=None, **cfg)
+    return make_session(tmp_path, url, provider="anthropic", api_key_env="DW_ANTHROPIC_KEY", pricing_per_token=None, **cfg)
 
 
 # ---- Anthropic ---------------------------------------------------------------------------------------------------- #
@@ -154,11 +154,11 @@ def test_a_refusal_stops_the_run_and_nothing_from_it_is_kept_or_run(tmp_path, mo
 
 
 def test_anthropic_without_a_key_says_which_variable_to_set(tmp_path, monkeypatch):
-    monkeypatch.delenv("FH_ANTHROPIC_KEY", raising=False)
+    monkeypatch.delenv("DW_ANTHROPIC_KEY", raising=False)
     h = make_session(tmp_path, "http://127.0.0.1:1", provider="anthropic", model="claude-opus-5-5",
-                     api_key_env="FH_ANTHROPIC_KEY")
+                     api_key_env="DW_ANTHROPIC_KEY")
     assert load_runtime(h).Agent(h).run() == 1
-    assert "FH_ANTHROPIC_KEY" in meta(h)["finish_summary"]
+    assert "DW_ANTHROPIC_KEY" in meta(h)["finish_summary"]
 
 
 def test_anthropic_transcript_helpers():
@@ -533,7 +533,7 @@ def test_openrouter_reasoning_details_and_mistral_quirks_and_stream_options_fall
 def test_service_presets_configure_chat_sessions(tmp_path, monkeypatch, capsys):
     import io
     import sys
-    from freehand import cli
+    from dwicode import cli
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setattr(sys, "stdin", io.StringIO("ds-secret-key\n"))
     assert cli.main(["login", "deepseek"]) == 0

@@ -13,7 +13,7 @@ import pytest
 
 from fake_providers import FakeAnthropic, text, thinking, tool_use
 from fakes import load_runtime, make_session, meta, transcript
-from freehand.runtime import providers
+from dwicode.runtime import providers
 
 
 PNG = base64.b64decode(
@@ -147,7 +147,7 @@ def test_strict_gateway_accepts_snapshots_without_embedding_bytes_in_history(
     additions = messages({"type": "image", "path": str(path)}, nested)
     edit = "\n".join([
         "python3 - <<'PY'", "import json, os", "from pathlib import Path",
-        "p = Path(os.environ['FREEHAND_SESSION']) / 'transcript.json'", "t = json.loads(p.read_text())",
+        "p = Path(os.environ['DWICODE_SESSION']) / 'transcript.json'", "t = json.loads(p.read_text())",
         f"t['items'].extend(json.loads({json.dumps(additions)!r}))", "p.write_text(json.dumps(t))", "PY"])
     def strict(body):
         if any(b.get("type") == "image" and "source" not in b
@@ -156,9 +156,9 @@ def test_strict_gateway_accepts_snapshots_without_embedding_bytes_in_history(
         return [text("accepted")]
     srv = FakeAnthropic(([[tool_use("bash", 1, command=edit)]] if edited else []) + [strict])
     try:
-        monkeypatch.setenv("FH_ANTHROPIC_KEY", "test-key")
+        monkeypatch.setenv("DW_ANTHROPIC_KEY", "test-key")
         h = make_session(tmp_path, srv.url, provider="anthropic", model="claude-opus-5-5",
-                         api_key_env="FH_ANTHROPIC_KEY", max_turns=5)
+                         api_key_env="DW_ANTHROPIC_KEY", max_turns=5)
         agent = load_runtime(h).Agent(h)
         agent.start()
         if not edited:
@@ -181,7 +181,7 @@ def test_strict_gateway_accepts_snapshots_without_embedding_bytes_in_history(
     saved = list(blocks(transcript(h)))
     if readable:
         stored = next(b for b in saved if b["type"] == "image")
-        digest = stored["source"]["url"].removeprefix("freehand-image:")
+        digest = stored["source"]["url"].removeprefix("dwicode-image:")
         assert (h / "image-blobs" / digest).read_bytes() == PNG
     else:
         assert any("does not exist" in b.get("text", "") for b in saved)
@@ -194,9 +194,9 @@ def test_image_rejection_is_stripped_and_retried(tmp_path, monkeypatch, status, 
     error = ("error", status, {"error": {"message": "invalid image data"}})
     srv = FakeAnthropic([error, [text("recovered")]])
     try:
-        monkeypatch.setenv("FH_ANTHROPIC_KEY", "test-key")
+        monkeypatch.setenv("DW_ANTHROPIC_KEY", "test-key")
         h = make_session(tmp_path, srv.url, provider="anthropic", model="claude-opus-5-5",
-                         api_key_env="FH_ANTHROPIC_KEY", max_turns=5)
+                         api_key_env="DW_ANTHROPIC_KEY", max_turns=5)
         agent = load_runtime(h).Agent(h)
         agent.start()
         agent.items.extend(messages({"type": "image", "source": {"type": "base64", "media_type": "image/png",
@@ -221,9 +221,9 @@ def test_recovery_does_not_loop_or_strip_images_for_unrelated_422(tmp_path, monk
     error = ("error", 422, {"error": {"message": message}})
     srv = FakeAnthropic([error, error, error])
     try:
-        monkeypatch.setenv("FH_ANTHROPIC_KEY", "test-key")
+        monkeypatch.setenv("DW_ANTHROPIC_KEY", "test-key")
         h = make_session(tmp_path, srv.url, provider="anthropic", model="claude-opus-5-5",
-                         api_key_env="FH_ANTHROPIC_KEY", max_turns=5)
+                         api_key_env="DW_ANTHROPIC_KEY", max_turns=5)
         agent = load_runtime(h).Agent(h)
         agent.start()
         if has_image:

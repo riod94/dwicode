@@ -9,8 +9,8 @@ from fakes import load_runtime, make_session, meta, send_json, transcript
 
 
 def anthropic_session(tmp_path, url, monkeypatch):
-    monkeypatch.setenv("FH_ANTHROPIC_KEY", "sk-ant-test")
-    return make_session(tmp_path, url, provider="anthropic", api_key_env="FH_ANTHROPIC_KEY", model="claude-opus-5-5",
+    monkeypatch.setenv("DW_ANTHROPIC_KEY", "sk-ant-test")
+    return make_session(tmp_path, url, provider="anthropic", api_key_env="DW_ANTHROPIC_KEY", model="claude-opus-5-5",
                         pricing_per_token=None)
 
 
@@ -99,8 +99,8 @@ def test_responses_requests_leave_out_reasoning_that_cannot_verify(tmp_path):
 
 
 def chat_session(tmp_path, url, monkeypatch):
-    monkeypatch.setenv("FH_CHAT_KEY", "k")
-    return make_session(tmp_path, url, provider="openai-chat", api_base=url + "/v1", api_key_env="FH_CHAT_KEY",
+    monkeypatch.setenv("DW_CHAT_KEY", "k")
+    return make_session(tmp_path, url, provider="openai-chat", api_base=url + "/v1", api_key_env="DW_CHAT_KEY",
                         model="some-model")
 
 

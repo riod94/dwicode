@@ -8,7 +8,7 @@ import re
 import struct
 import xml.etree.ElementTree as ET
 
-from freehand import server
+from dwicode import server
 
 ROOT = Path(__file__).resolve().parents[1]
 NS = "{http://www.w3.org/2000/svg}"
@@ -27,7 +27,7 @@ def colors(root):
 def test_signature_and_original_spectrum_match_in_both_themes_and_readme():
     paths = []
     for theme in ("light", "dark"):
-        logo = svg(f"src/freehand/web/logo-on-{theme}.svg")
+        logo = svg(f"src/dwicode/web/logo-on-{theme}.svg")
         header = svg(f"docs/assets/readme-header-{theme}.svg")
         assert colors(logo) == colors(header) == PALETTE
         logo_paths = list(logo.iter(NS + "path"))
@@ -42,7 +42,7 @@ def test_signature_and_original_spectrum_match_in_both_themes_and_readme():
             assert wordmark.get("stroke-linejoin") == "round"
         paths.append((mark, logo_paths[10].get("d"), logo.get("viewBox")))
     assert paths[0] == paths[1]
-    icon = svg("src/freehand/web/favicon.svg")
+    icon = svg("src/dwicode/web/favicon.svg")
     assert colors(icon) == PALETTE
     assert icon.find(NS + "path").get("fill") == "#FFFFFF"
     assert all(rect.get("rx") == "115.2" for rect in icon.findall(NS + "rect"))
@@ -51,7 +51,7 @@ def test_signature_and_original_spectrum_match_in_both_themes_and_readme():
 def test_desktop_rasters_are_current_and_have_the_expected_canvas():
     manifest = json.loads((ROOT / "desktop/build/icons.json").read_text())
     outputs = {"desktop/build/icon.png", "desktop/build/icon-mac.png"}
-    assert set(manifest["sha256"]) == outputs | {"src/freehand/web/favicon.svg"}
+    assert set(manifest["sha256"]) == outputs | {"src/dwicode/web/favicon.svg"}
     assert manifest["size"] == 1024 and manifest["mac_tile"] == 824
     for name, digest in manifest["sha256"].items():
         data = (ROOT / name).read_bytes()
@@ -73,7 +73,7 @@ def test_web_serves_the_same_brand_assets_that_ship_on_disk():
     for name in ("favicon.svg", "logo-on-light.svg", "logo-on-dark.svg"):
         data, content_type = server.STATIC["/" + name]
         assert content_type == "image/svg+xml"
-        assert data == (ROOT / "src/freehand/web" / name).read_bytes()
+        assert data == (ROOT / "src/dwicode/web" / name).read_bytes()
 
 
 def test_readme_references_both_updated_headers_with_a_shared_cache_version():
@@ -86,9 +86,34 @@ def test_readme_references_both_updated_headers_with_a_shared_cache_version():
     assert len({url.split("?v=")[1] for url in urls}) == 1
     assert all((ROOT / url.split("?")[0]).is_file() for url in urls)
 
+def test_no_upstream_name_or_urls_outside_history_and_attribution():
+    # The rename must not creep back into what people and agents read. History (CHANGELOG, docs/releases), the
+    # licence and the attribution lines that name the upstream project on purpose are the only exceptions.
+    import subprocess
 
-def test_readme_shows_the_benchmark_chart_after_the_title():
-    readme = (ROOT / "README.md").read_text()
-    chart = "docs/assets/readme-header-benchmarks.png"
-    assert readme.index("\n# Freehand\n") < readme.index(chart) < readme.index("\n## The idea\n")
-    assert (ROOT / chart).is_file()
+    allowed = ("microsoft/FreeHand", "Microsoft Research", "Microsoft Foundry", "Microsoft YaHei",
+               "Microsoft Corporation", "Microsoft's Trademark", "Microsoft trademarks", "Microsoft sponsorship",
+               "by Microsoft", "Microsoft, OpenAI", "Microsoft open-source", "describe FreeHand", "cite the upstream paper",
+               "The Bitter Lesson Comes to Agent Harnesses")
+    # Upstream's own README media: unreferenced since the README was rewritten, kept as upstream figures.
+    upstream_media = ("docs/assets/src/readme-header-benchmarks.html", "docs/assets/src/render-readme-header-benchmarks.sh")
+    binary = (".png", ".webp", ".jpg", ".jpeg", ".gif", ".ico", ".woff", ".woff2", ".ttf", ".otf", ".zip", ".so", ".pyc")
+    tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    problems = []
+    for rel in tracked.split("\0"):
+        path = ROOT / rel
+        if (not rel or not path.is_file() or rel.startswith("docs/releases/") or rel in upstream_media
+                or rel in ("CHANGELOG.md", "LICENSE", "uv.lock", "AGENTS.md") or path.suffix.lower() in binary):
+            continue
+        try:
+            text = path.read_text()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if not any(word in line for word in ("free" + "hand", "Free" + "Hand", "FREE" + "HAND")):
+                continue
+            if any(ok in line for ok in allowed) or "2612.02442" in line or "zeng2026" + "freehand" in line \
+                    or "Give the model a free" + "hand" in line:
+                continue
+            problems.append(f"{rel}:{number}: {line.strip()[:120]}")
+    assert not problems, "Upstream name outside history and attribution:\n" + "\n".join(problems[:20])

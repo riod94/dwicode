@@ -1,10 +1,16 @@
 # Changelog
 
-All notable changes to Freehand are recorded here. The format follows
+All notable changes to Dwicode are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Changed
+- Renamed the project from FreeHand to Dwicode: the package, the command, the home folder (~/.dwicode),
+  the environment variables (DWICODE_*) and the update endpoints. FreeHand is a project of Microsoft Research
+  (MIT); this fork is not affiliated with or endorsed by Microsoft. The original copyright notice stays in
+  `LICENSE`, and historical entries below still describe FreeHand releases.
 
 ## [0.1.5] - 2026-12-09
 

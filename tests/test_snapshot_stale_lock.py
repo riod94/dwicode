@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from freehand import snapshots
-from freehand.snapshots import SnapshotError, Snapshots
+from dwicode import snapshots
+from dwicode.snapshots import SnapshotError, Snapshots
 
 
 def _setup(tmp_path: Path) -> tuple[Path, Snapshots]:

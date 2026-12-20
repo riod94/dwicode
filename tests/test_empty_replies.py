@@ -23,10 +23,10 @@ def upstream(request, monkeypatch):
         return (FakeResponses, empty, [say("Finished.")], [call("bash", 1, command="echo checked")],
                 {"provider": "openai-responses"}, "input")
     empty = [] if case == "anthropic-empty" else [thinking("Still thinking.", "sig")]
-    monkeypatch.setenv("FH_EMPTY_TEST_KEY", "test-key")
+    monkeypatch.setenv("DW_EMPTY_TEST_KEY", "test-key")
     return (FakeAnthropic, empty, [text("Finished.")], [tool_use("bash", 1, command="echo checked")],
             {"provider": "anthropic", "model": "claude-opus-5-5", "auth": "api_key",
-             "api_key_env": "FH_EMPTY_TEST_KEY"}, "messages")
+             "api_key_env": "DW_EMPTY_TEST_KEY"}, "messages")
 
 
 def agent_for(tmp_path, srv, config):

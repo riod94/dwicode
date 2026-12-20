@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 import pytest
 
-from freehand import server, session
+from dwicode import server, session
 from repl_driver import wait_until
 from test_server import Client
 from test_web_math import markdown
@@ -60,7 +60,7 @@ def test_local_markdown_links_have_open_and_menu_buttons(destination):
 
 @pytest.mark.parametrize("padding", [" ", "  ", "\t"])
 @pytest.mark.parametrize("destination", [
-    "/tmp/freehand-docs.a1b2c3/notes.md", "./notes.md", "<图/review (7 pages).md>",
+    "/tmp/dwicode-docs.a1b2c3/notes.md", "./notes.md", "<图/review (7 pages).md>",
 ])
 def test_local_links_allow_whitespace_around_destination(padding, destination):
     for raw in (padding + destination, destination + padding, padding + destination + padding):
@@ -150,7 +150,7 @@ def test_web_link_icon_keeps_its_first_character_and_bare_addresses_get_one_too(
     ("(", ")."), ("[", "]"), ("**", "**"), ("~~", "~~"),
 ])
 @pytest.mark.parametrize("href", [
-    "https://github.com/microsoft/FreeHand/blob/main/README.zh-CN.md",
+    "https://github.com/riod94/dwicode/blob/main/README.zh-CN.md",
     "https://example.test/中文?q=one&lang=zh#section",
 ])
 def test_bare_urls_in_chinese_prose_and_wrappers(prefix, suffix, href):
@@ -312,7 +312,7 @@ def test_file_links_in_saved_and_streaming_replies(chrome_page, tmp_path, launch
         c.mine()  # Fixture setup is not an external edit that should redraw the page during a click.
         if desktop:
             chrome_page.call("Page.addScriptToEvaluateOnNewDocument", {"source": """
-                window.freehandDesktop = {platform: 'darwin', lastFolder: async () => null,
+                window.dwicodeDesktop = {platform: 'darwin', lastFolder: async () => null,
                   rememberFolder: () => {}, onCommand: () => {}, attention: () => {}};
             """})
         chrome_page.navigate(server.address(httpd, hub))

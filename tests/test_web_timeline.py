@@ -7,7 +7,7 @@ import threading
 import pytest
 
 import test_web_e2e as e2e
-from freehand import server, session
+from dwicode import server, session
 
 
 @pytest.fixture()

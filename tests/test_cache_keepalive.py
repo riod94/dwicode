@@ -15,9 +15,9 @@ PRICES = {"input": 1e-5, "cached_input": 1e-6, "cache_write": 1.25e-5, "output":
 
 
 def claude(tmp_path, url, monkeypatch, **cfg):
-    monkeypatch.setenv("FH_ANTHROPIC_KEY", "sk-ant-test")
+    monkeypatch.setenv("DW_ANTHROPIC_KEY", "sk-ant-test")
     cfg = {"model": "claude-opus-5-5", "pricing_per_token": PRICES, "cache_keepalive_s": 0.3, **cfg}
-    return make_session(tmp_path, url, provider="anthropic", api_key_env="FH_ANTHROPIC_KEY", **cfg)
+    return make_session(tmp_path, url, provider="anthropic", api_key_env="DW_ANTHROPIC_KEY", **cfg)
 
 
 def journal(h, kind):
@@ -158,8 +158,8 @@ def test_the_timeout_still_kills_a_command_that_is_being_kept_warm(tmp_path, mon
 def test_default_interval_counts_generation_time(tmp_path, monkeypatch, age, expected):
     srv = FakeAnthropic([[tool_use("bash", 1, command="sleep 0.6")], [text("done")]])
     try:
-        monkeypatch.setenv("FH_ANTHROPIC_KEY", "sk-ant-test")
-        h = make_session(tmp_path, srv.url, provider="anthropic", api_key_env="FH_ANTHROPIC_KEY",
+        monkeypatch.setenv("DW_ANTHROPIC_KEY", "sk-ant-test")
+        h = make_session(tmp_path, srv.url, provider="anthropic", api_key_env="DW_ANTHROPIC_KEY",
                          model="claude-fable-5-2", pricing_per_token=None)
         a = load_runtime(h).Agent(h)
 
@@ -226,9 +226,9 @@ def test_stalled_refresh_does_not_hold_up_command(tmp_path, monkeypatch, end):
 
 
 def test_user_can_disable_keepalives_for_new_sessions(tmp_path, monkeypatch):
-    from freehand import session
+    from dwicode import session
 
-    monkeypatch.setenv("FREEHAND_HOME", str(tmp_path))
+    monkeypatch.setenv("DWICODE_HOME", str(tmp_path))
     settings = {"provider": "anthropic", "cache_keepalive_s": 0, "cache_keepalive_max": 3}
     (tmp_path / "config.json").write_text(json.dumps(settings))
     config = session.new_config(tmp_path, interactive=True)

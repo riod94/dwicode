@@ -28,15 +28,15 @@ def system_ca_file():
 
 
 if sys.argv[1:2] == ["__terminal__"]:
-    from freehand.terminal_child import main
+    from dwicode.terminal_child import main
     main()
-elif sys.argv[1:2] == ["__acp_mcp__"]:              # a session MCP worker of `freehand acp` (acp_mcp.Slot)
-    from freehand.acp_mcp import main
+elif sys.argv[1:2] == ["__acp_mcp__"]:              # a session MCP worker of `dwicode acp` (acp_mcp.Slot)
+    from dwicode.acp_mcp import main
     main()
 else:
     ca_file = system_ca_file()
     if ca_file:
         os.environ["SSL_CERT_FILE"] = ca_file
 
-    from freehand.cli import main
+    from dwicode.cli import main
     raise SystemExit(main())

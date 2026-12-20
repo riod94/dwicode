@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from freehand import __version__
+from dwicode import __version__
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -84,7 +84,7 @@ def test_desktop_build_node_requirement_matches_the_toolchain_and_docs():
         source = (WORKFLOWS / workflow).read_text()
         assert re.search(r"node-version: [\"']22[\"']", source)
         assert not re.search(r"node-version: [\"']20[\"']", source)
-    for name in ("README.md", "README.zh-CN.md", "desktop/README.md"):
+    for name in ("README.md", "desktop/README.md"):
         source = (ROOT / name).read_text()
         assert "Node 22.12" in source
         assert "coming soon" in source and "Linux" in source
@@ -163,7 +163,7 @@ def test_packaging_uses_validated_sources_and_smoke_tests_the_native_bundle_inst
     for command in ("npm_audit.py", "npm run test:build-deps", "npm run bundle:cli", "npx electron-builder"):
         assert command in package
     bundle = (ROOT / "desktop" / "scripts" / "bundle-cli.sh").read_text()
-    assert 'FREEHAND_HOME="$(mktemp -d)" desktop/runtime/freehand/freehand --version' in bundle
+    assert 'DWICODE_HOME="$(mktemp -d)" desktop/runtime/dwicode/dwicode --version' in bundle
 
 
 def test_desktop_publishing_joins_all_platforms_and_never_lets_builders_upload():
@@ -173,7 +173,7 @@ def test_desktop_publishing_joins_all_platforms_and_never_lets_builders_upload()
     assert "contents: write" not in package and "GH_TOKEN" not in package
     assert "npm run test:updates" in package
     assert "forceCodeSigning=true" in package and "stapler validate" in package
-    assert "freehandUpdateChannel" in package and "freehandMacSigned" in package
+    assert "dwicodeUpdateChannel" in package and "dwicodeMacSigned" in package
     assert "options: [preview, stable]" in source and "default: preview" in source
     assert "group: desktop-release" in source and "cancel-in-progress: false" in source
     publishing = job(source, "publish")
@@ -187,23 +187,23 @@ def test_desktop_publishing_joins_all_platforms_and_never_lets_builders_upload()
 
 def test_desktop_checks_use_persisted_channel_and_rosetta_architecture():
     source = (ROOT / "desktop/main.js").read_text()
-    assert 'metadata.freehandUpdateChannel' in source
-    assert 'metadata.freehandMacSigned === true' in source
+    assert 'metadata.dwicodeUpdateChannel' in source
+    assert 'metadata.dwicodeMacSigned === true' in source
     assert 'app.runningUnderARM64Translation ? "arm64" : process.arch' in source
     assert '"package-type"' in source and 'process.env.APPIMAGE' in source
     package = json.loads((ROOT / "desktop/package.json").read_text())
-    assert package["freehandUpdateChannel"] == "preview"
-    assert package["freehandMacSigned"] is False
+    assert package["dwicodeUpdateChannel"] == "preview"
+    assert package["dwicodeMacSigned"] is False
     assert package["build"]["publish"][0]["channel"] == "latest"
 
 
 def test_linux_desktop_release_builds_and_collects_rpm_alongside_existing_formats():
     package = json.loads((ROOT / "desktop" / "package.json").read_text())
     assert package["build"]["linux"]["target"] == ["AppImage", "deb", "rpm"]
-    assert package["homepage"] == "https://github.com/microsoft/FreeHand"
-    assert package["build"]["linux"]["maintainer"] == "Microsoft Corporation"
+    assert package["homepage"] == "https://github.com/riod94/dwicode"
+    assert package["build"]["linux"]["maintainer"] == "Dwicode contributors"
     assert package["build"]["publish"] == [{
-        "provider": "github", "owner": "microsoft", "repo": "FreeHand", "releaseType": "draft", "channel": "latest",
+        "provider": "github", "owner": "riod94", "repo": "dwicode", "releaseType": "draft", "channel": "latest",
     }]
 
     source = (WORKFLOWS / "desktop-release.yml").read_text()
