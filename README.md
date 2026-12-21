@@ -43,7 +43,8 @@ sh install.sh
 ```
 
 The script installs [uv](https://docs.astral.sh/uv/) if it is missing, then Dwicode with its own Python 3.12. If you
-already have uv, the same thing is `uv tool install --python 3.12 .`. Run the script again to upgrade. To work on
+already have uv, the same thing is `uv tool install --python 3.12 .`. Run the script again to upgrade; later, `dwicode update` does the same with whichever tool installed
+Dwicode. To work on
 Dwicode itself, see [Development](#development).
 
 ## Quick start

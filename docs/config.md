@@ -397,7 +397,7 @@ numbers and usage totals remain cumulative. `max_cost_usd` still limits the tota
 | `DWICODE_HOME` | where all of the above lives, instead of `~/.dwicode` |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | API keys; any other name can be set with `api_key_env` |
 | `VISUAL`, `EDITOR` | the editor `/context` and Ctrl-G open |
-| `DWICODE_INSTALL_SPEC` | for `install.sh`: what to install instead of the GitHub source, such as a local checkout |
+| `DWICODE_INSTALL_SPEC` | for `install.sh`: what to install instead of the checkout the script is in, such as a git URL |
 
 An entry of `mcp_servers` is `{"command": "...", "args": [...], "env": {...}}` for a server started as a process,
 or `{"url": "...", "headers": {...}}` for one over HTTP. `${NAME}` in `env` and `headers` values is read from the

@@ -129,27 +129,26 @@ def test_update_uses_the_installer(tmp_path):
     pip = [sys.executable, "-m", "pip", "install", "--upgrade", "--force-reinstall"]
     assert cli.update_command(tmp_path, pkg) == pip + ["git+https://github.com/riod94/dwicode"]
     (tmp_path / "pipx_metadata.json").write_text("{}")
-    assert cli.update_command(tmp_path, pkg) == ["pipx", "upgrade", "dwicode"]
+    assert cli.update_command(tmp_path, pkg) == ["pipx", "reinstall", "dwicode"]
     (tmp_path / "uv-receipt.toml").write_text("")
-    assert cli.update_command(tmp_path, pkg) == ["uv", "tool", "upgrade", "dwicode"]
+    assert cli.update_command(tmp_path, pkg) == ["uv", "tool", "upgrade", "--reinstall-package", "dwicode", "dwicode"]
     assert cli.update_command(tmp_path, Path(dwicode.__file__)) is None     # this source checkout
 
 
-def test_update_refuses_an_unpublished_source_instead_of_installing_it(tmp_path, capsys, monkeypatch):
-    # The fork has no published releases: a pip installation must be told so, never reinstalled from a URL that
-    # does not exist, and never from the upstream repository.
+def test_update_reinstalls_from_the_forks_own_source(tmp_path, capsys, monkeypatch):
+    # The fork is not on PyPI, but its repository is published: a pip installation is reinstalled from there, never
+    # from the upstream repository, and the command's own exit status is the result.
     pkg = tmp_path / "lib" / "python3.12" / "site-packages" / "dwicode" / "__init__.py"
     pkg.parent.mkdir(parents=True)
     pkg.write_text("")
     monkeypatch.setattr(sys, "prefix", str(tmp_path))
     monkeypatch.setattr(dwicode, "__file__", str(pkg))
     called = []
-    monkeypatch.setattr(cli.subprocess, "call", lambda *a, **k: called.append(a))
-    assert cli.cmd_update(None) == 1
-    assert "Reinstall from a trusted checkout" in capsys.readouterr().err
-    assert called == []
+    monkeypatch.setattr(cli.subprocess, "call", lambda cmd: called.append(cmd) or 7)
+    assert cli.cmd_update(None) == 7
+    assert called == [[sys.executable, "-m", "pip", "install", "--upgrade", "--force-reinstall", cli.SOURCE]]
+    assert "dwicode" in capsys.readouterr().out
     assert cli.SOURCE == "git+https://github.com/riod94/dwicode" and "microsoft" not in cli.SOURCE
-
 
 def test_install_sh_says_how_to_reach_dwicode_when_its_directory_is_not_on_path(tmp_path):
     # uv's installer puts its directory on PATH for new shells only; "next: dwicode login" in this one would fail.

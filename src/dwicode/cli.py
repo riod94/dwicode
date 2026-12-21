@@ -20,7 +20,7 @@ from dwicode.runtime import auth, providers
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
 DIST = "dwicode"                 # the distribution name; the command and the package are called dwicode
-SOURCE = "git+https://github.com/riod94/dwicode"
+SOURCE = "git+https://github.com/riod94/dwicode"     # this fork's own repository; what a pip install is reinstalled from
 CHECK_MODEL = "gpt-6.1-sol"          # live checks use this model by default, not the benchmark model (gpt-6-astra)
 # `dwicode login <service>` saves an API key under the variable the provider reads it from.
 KEY_SERVICES = {
@@ -1180,9 +1180,12 @@ def update_command(prefix: Path, package_file: Path) -> list[str] | None:
     if "site-packages" not in package_file.resolve().parts:
         return None
     if (prefix / "uv-receipt.toml").exists():
-        return ["uv", "tool", "upgrade", DIST]
+        # uv answers "Nothing to upgrade" for a git or directory install while its source has moved on; reinstalling
+        # the package itself rebuilds it from that source
+        return ["uv", "tool", "upgrade", "--reinstall-package", DIST, DIST]
     if (prefix / "pipx_metadata.json").exists():
-        return ["pipx", "upgrade", DIST]
+        # pipx keeps a git or path spec and will not upgrade it; reinstalling uses the spec it stored
+        return ["pipx", "reinstall", DIST]
     # pip keeps an installation from a Git URL whose version has not changed, which is most new commits
     return [sys.executable, "-m", "pip", "install", "--upgrade", "--force-reinstall", SOURCE]
 
@@ -1194,9 +1197,6 @@ def cmd_update(args: argparse.Namespace) -> int:
         print(f"Dwicode {__version__} runs from a source checkout at {Path(dwicode.__file__).resolve().parents[2]}; "
               "update it with git pull.")
         return 0
-    if cmd[-1] == SOURCE:
-        print("No published Dwicode source yet. Reinstall from a trusted checkout.", file=sys.stderr)
-        return 1
     if not shutil.which(cmd[0]) and not Path(cmd[0]).is_absolute():
         print(f"Dwicode was installed with {cmd[0]}, which is not on PATH. Run: {' '.join(cmd)}", file=sys.stderr)
         return 1

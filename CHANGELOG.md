@@ -7,6 +7,8 @@ All notable changes to Dwicode are recorded here. The format follows
 ## [Unreleased]
 
 ### Changed
+- `dwicode update` now upgrades an installation made with pip, pipx or uv: it reinstalls Dwicode from this
+  fork's own repository instead of refusing or leaving the installation untouched.
 - Added the Dwicode D logo to the web app, desktop icons, terminal and README.
 - Renamed the project from FreeHand to Dwicode: the package, the command, the home folder (~/.dwicode),
   the environment variables (DWICODE_*) and the update endpoints. FreeHand is a project of Microsoft Research
