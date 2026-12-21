@@ -83,9 +83,12 @@ A host such as Chrome ACP or OpenBot can launch the same command and supply its 
 - `initialize`: negotiates protocol version 1 and declares only implemented capabilities.
 - `session/new`: creates a normal Dwicode session in an existing absolute `cwd`.
 - `session/prompt`: streams assistant text, reasoning when provided by the model, tool starts, running command output
-  and final tool status. The result reports the turn's stop reason. Invalid or unsupported content is rejected.
+  and final tool status. Each subagent is a tool call of its own (`kind: other`), titled by what it was asked to
+  do, whose result is its final reply. The result reports the turn's stop reason. Invalid or unsupported content
+  is rejected.
   A retry notice separates restarted model output; already-streamed partial text cannot be retracted over ACP.
-- `session/cancel`: stops the model request and running command, including an active session MCP request. The original
+- `session/cancel`: stops the model request, the running command and every subagent, including an active session MCP
+  request. The original
   prompt resolves as `cancelled` after turn cleanup. A later prompt can continue the session.
 - `session/load`: uses an exact Dwicode session ID, replays saved messages and tools, and binds the client's current
   MCP servers. The supplied `cwd` must match the saved working directory. History is replayed, not re-executed.

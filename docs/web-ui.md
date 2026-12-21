@@ -103,6 +103,10 @@ add model tools, change messages, or introduce automatic agent workflows.
 - Inside expanded work, each bash step uses its description as its title when available. Open the step to inspect
   the complete original command and its output. Described steps start collapsed, including while running; failed
   steps still open automatically. Older steps without descriptions continue to show the command as their title.
+- A subagent is a step titled `Agent <description>`. While agents run, the turn's line says `Running N agents` and
+  each step says what its agent is at (thinking, running a command). A finished step opens on the agent's final
+  reply, shown as the Markdown it is; one that did not finish, or was stopped, says so. The agent's own commands
+  and output are not shown in the conversation.
 - Work does not show “Ran X commands” group headers or command totals after Working/Worked. Opening a turn
   goes directly to the readable steps; elapsed time remains visible.
 - Working/Worked summaries include failed and stopped command counts even when collapsed. A stopped command is

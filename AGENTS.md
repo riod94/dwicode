@@ -45,8 +45,11 @@ When changing `desktop/`, run `python3 ../.github/scripts/npm_audit.py`, `npm ru
 
 - What the model sees (`prompt.md`, the tool descriptions in `tool_specs`, the status line, harness notes, the
   first message's context block in `session.context_block`) is not changed as part of another task. Ask first.
-- Do not add a feature that decides something for the model: no plan mode, todo tool, sub-agent tool, automatic
-  compaction or approval prompt.
+- Do not add a feature that decides something for the model: no plan mode, todo tool, automatic compaction or
+  approval prompt. The one exception is the `agent` tool, added on 2026-12-21 as a task of its own: it starts a
+  subagent only when the model calls it, and the model decides what to delegate, how many to start and what to
+  make of the replies. Keep it that way: a subagent has `bash` alone, cannot start agents, sees no part of the
+  conversation, and its parent reads only its final reply. No roles, no orchestrator, no automatic delegation.
 - A change in behaviour comes with a test. Never call a real model API from a test.
 - The version lives in four places that must match: `__version__` in `src/dwicode/__init__.py`, `VERSION` in
   `src/dwicode/runtime/agent.py`, `version` in `desktop/package.json`, and `desktop/package-lock.json`.

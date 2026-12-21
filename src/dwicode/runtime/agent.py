@@ -279,8 +279,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
 }
 
-def tool_specs(user: str = "root") -> list[dict[str, Any]]:
-    """The one tool, bash. Its description names the account commands run as (root in most task containers)."""
+def tool_specs(user: str = "root", agents: bool = True) -> list[dict[str, Any]]:
+    """The tools a model is given: bash, whose description names the account commands run as (root in most task
+    containers), and agent, which starts another agent. *agents* False is a subagent's set: bash alone."""
     specs = _tool_specs(user)
     params = specs[0]["parameters"]
     params["properties"]["description"] = {
@@ -301,7 +302,7 @@ def tool_specs(user: str = "root") -> list[dict[str, Any]]:
         ),
     }
     params["required"].append("description")
-    return specs
+    return specs if agents else specs[:1]
 
 
 def _tool_specs(user: str) -> list[dict[str, Any]]:
@@ -321,6 +322,32 @@ def _tool_specs(user: str) -> list[dict[str, Any]]:
                 "timeout_s": {"type": "integer", "description": "seconds before the command is killed"},
             },
             "required": ["command"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "type": "function",
+        "name": "agent",
+        "description": (
+            "Start another agent to do one self-contained task for you and read its final reply. The agent "
+            "begins with an empty context, shares your working directory and has the bash tool only; it cannot "
+            "see this conversation, so the task must carry everything it needs. Several agent calls in one "
+            "response run at the same time, which splits a wide task into independent parts: give agents that "
+            "run together different files to change, or ask them only to read. Use it for work that deserves a "
+            "context of its own (a search across many files, an independent check, a long job whose details you "
+            "need not keep). Each agent's model calls are counted in your totals."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "task": {"type": "string", "description": (
+                    "What the agent is to do, in full: the goal, what it needs to know, where to look, and what "
+                    "its reply must contain.")},
+                "description": {"type": "string", "description": (
+                    "Required: what this agent does, in a few words, in the person's language, for the display "
+                    "(e.g. 'Search the tests for the failing case').")},
+            },
+            "required": ["task", "description"],
             "additionalProperties": False,
         },
     },
@@ -372,7 +399,15 @@ def image_part(data: bytes) -> dict[str, Any] | None:
             "detail": "auto"}
 
 
-REQUIRED_ARGS = {"bash": ("command",)}
+AGENTS_MAX_PARALLEL = 4       # subagents running at once; further calls of one response wait for a free place
+AGENTS_MAX_TURNS = 40         # loop iterations a subagent gets before it is stopped
+AGENT_EVENTS = ("model_call", "tool_start", "tool_end", "retry", "transport_fallback", "compaction_start",
+                "compaction", "compaction_failed")
+AGENT_NOTE = ("\nYou are a subagent. Another agent started you for one task, in the same working directory, and "
+              "reads only your final reply: say in it what you found or did, with what that agent needs to go on. "
+              "You have the bash tool only and cannot start agents. Nobody can answer questions here; when "
+              "something is unclear, decide and say what you assumed.\n")
+REQUIRED_ARGS = {"bash": ("command",), "agent": ("task", "description")}
 NO_RESULT = "[harness] this tool call has no result: the agent process stopped before it returned"
 # The APIs' answers to a tool call without a result (Messages, Responses, Chat Completions).
 UNPAIRED = re.compile(r"`tool_use` ids were found without `tool_result` blocks|No tool output found for function call|"
@@ -387,6 +422,10 @@ def invalid_arguments(name: str | None, args: Any) -> str | None:
     missing = [k for k in REQUIRED_ARGS.get(str(name), ()) if not isinstance(args.get(k), str)]
     if missing:
         return f"{name}: missing or invalid argument(s) {', '.join(missing)}; nothing was run. Received: {json.dumps(args)[:500]}"
+    if name == "agent":
+        blank = [k for k in REQUIRED_ARGS["agent"] if not str(args.get(k) or "").strip()]
+        if blank:
+            return f"agent: {', '.join(blank)} must not be empty; nothing was started"
     t = args.get("timeout_s") if name == "bash" else None
     if t is not None and not (isinstance(t, (int, float)) or (isinstance(t, str) and t.strip().isdigit())):
         return "bash: timeout_s must be a number of seconds; nothing was run"
@@ -714,7 +753,7 @@ class Agent:
     # Session metadata can retain an older version after an upgrade.
     user_agent = f"dwicode/{VERSION}"
 
-    def __init__(self, root: Path = H) -> None:
+    def __init__(self, root: Path = H, *, trace_dir: Path | None = None) -> None:
         self.h = root
         self.log_dir = root / "log"
         self.state_dir = root / ".state"
@@ -736,7 +775,7 @@ class Agent:
             "input_tokens": 0, "cached_tokens": 0, "cache_write_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0,
             "cost_usd": 0.0,
             "last_context_tokens": 0, "model_latency_s": 0.0, "throttle_waits": 0, "throttle_wait_s": 0.0,
-            "tool_calls": 0, "bash_calls": 0, "patches": 0, "images": 0,
+            "tool_calls": 0, "bash_calls": 0, "agent_calls": 0, "patches": 0, "images": 0,
             "restarts": 0, "crashes": 0, "transcript_edits": 0, "config_reloads": 0, "prompt_reloads": 0,
             "src_hash": "", "transcript_sha": "", "version": VERSION, "cost_known": True,
             "session_id": uuid.uuid4().hex, "auth": None,
@@ -745,16 +784,21 @@ class Agent:
         self._pending_summaries: list[str] = []
         self._cancel = threading.Event()     # set by cancel() from another thread; checked at every step
         self._cancel_lock = threading.Lock() # synchronizes cancel() with _proc / _abort registration
+        self._children: dict[int, Agent] = {}  # the subagents running now, by call number; cancel() stops them
+        self._agent_lock = threading.RLock()   # one display event at a time, whichever thread it comes from
+        self._account_lock = threading.Lock()  # merging a finished subagent's counters into meta
         self._proc: subprocess.Popen | None = None    # the running bash command, so cancel() can kill it
         self._resp: Any = None                         # the open model response, so cancel() can cut it
         self._abort: Callable[[], None] | None = None  # cuts the active network socket even before headers arrive
         self._steer: Any = None                        # while a steerable call runs: sends a message into it
         self.tools_gate: Any = None                    # an Event set once the files' snapshot is taken (see ui)
         self.steerable = False                         # set by an interface someone types into (see Responses)
+        self.can_spawn = True                          # a subagent is given bash alone
         self._ws_off = False                           # the service refused WebSocket mode: HTTP for the session
         self._inbox: list[tuple[str, list[dict[str, Any]]]] = []  # keep each message paired with its images
         self._inbox_lock = threading.Lock()
-        self.trace = _trace.Trace(_trace.trace_dir(root))   # what each call sent and got back; out of the model's view
+        # what each call sent and got back; out of the model's view (a subagent's goes under its parent's)
+        self.trace = _trace.Trace(trace_dir or _trace.trace_dir(root))
         self._req: int | None = None                    # the request being sent in this attempt (trace number)
         self._summary = ""                              # the reasoning summary part being streamed
         self._compacting = False
@@ -777,7 +821,7 @@ class Agent:
 
     @property
     def tools(self) -> list[dict[str, Any]]:
-        return tool_specs(self.user)
+        return tool_specs(self.user, agents=self.can_spawn)
 
     # ---- files -------------------------------------------------------------------------------------------------- #
     def log(self, msg: str) -> None:
@@ -789,11 +833,13 @@ class Agent:
         self.observe("log", message=msg)
 
     def observe(self, kind: str, **data: Any) -> None:
-        if self.observer:
-            try:
-                self.observer(kind, data)
-            except Exception:  # noqa: BLE001  (a display problem must never stop the agent)
-                pass
+        # One event at a time, also while subagents run in threads of their own: a display must not be entered twice.
+        with self._agent_lock:
+            if self.observer:
+                try:
+                    self.observer(kind, data)
+                except Exception:  # noqa: BLE001  (a display problem must never stop the agent)
+                    pass
 
     # ---- control from another thread (interactive UI) ------------------------------------------------------------ #
     def reset_cancel(self) -> None:
@@ -811,10 +857,12 @@ class Agent:
                 pass
 
     def cancel(self) -> None:
-        """Stop the running turn: cut the model response, kill the running command; submit() raises Cancelled."""
+        """Stop the running turn: cut the model response, kill the running command, stop every subagent;
+        submit() raises Cancelled."""
         with self._cancel_lock:
             self._cancel.set()
             proc, resp, abort = self._proc, self._resp, self._abort
+            children = list(self._children.values())
         if proc is not None:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -833,6 +881,8 @@ class Agent:
                     resp.close()
                 except Exception:  # noqa: BLE001
                     pass
+        for child in children:
+            child.cancel()
 
     def _check_cancel(self) -> None:
         if self._cancel.is_set():
@@ -1614,10 +1664,149 @@ class Agent:
         prefix = f"$ {cmd}\n"
         text = text[len(prefix):] if text.startswith(prefix) else text
         self.meta["bash_calls"] += 1
-        self.journal("tool_result", tool="bash", exit_code=rc, killed=killed, duration_s=round(dur, 1), chars=len(text), output=str(outfile))
+        self.journal("tool_result", tool="bash", call=k, exit_code=rc, killed=killed, duration_s=round(dur, 1),
+                     chars=len(text), output=str(outfile))
         shown = truncate_middle(text, int(self.cfg.get("tool_output_max_chars") or 40000), str(outfile))
         tail = f"[killed after {timeout}s timeout]" if killed else f"[exit {rc}, {dur:.1f}s]"
         return (shown.rstrip("\n") + "\n" if shown.strip() else "") + tail
+
+    # ---- subagents ------------------------------------------------------------------------------------------------ #
+    def _context_prefix(self) -> str:
+        """The <context> block the session was started with (environment, instructions, skills), taken from its
+        first message: a subagent is told what its parent was told."""
+        for item in self.items[:1]:
+            if isinstance(item, dict) and item.get("role") == "user":
+                text = _providers._plain(item.get("content"))
+                if text.startswith("<context>") and "</context>" in text:
+                    return text.split("</context>", 1)[0] + "</context>\n\n"
+        return ""
+
+    def _agent_observer(self, k: int, gone: threading.Event | None = None) -> Callable[[str, dict[str, Any]], Any]:
+        """Pass on what a subagent is doing, so a display can show it; its words and output stay in its own
+        session directory. *gone* is set once this turn stopped waiting for the subagent."""
+        def see(kind: str, data: dict[str, Any]) -> None:
+            if kind in AGENT_EVENTS and not (gone is not None and gone.is_set()):
+                self.observe("agent_event", agent=k, event=kind, data=data)   # not `kind=`: observe() takes one
+        return see
+
+    def spawn(self, args: dict[str, Any], k: int, gone: threading.Event | None = None) -> "Agent":
+        """The subagent of call *k*: a session directory of its own under agents/, the settings of this session,
+        this session's prompt without the agent tool, and one message, what it is to do."""
+        root = self.h / "agents" / f"t{self.meta['turn']:03d}_c{k}_{uuid.uuid4().hex[:6]}"
+        child = Agent(root, trace_dir=_trace.trace_dir(self.h) / root.name)
+        child.log_to_stderr = False
+        child.can_spawn = False
+        if "credentials" in self.__dict__:    # a credential source a caller put on this agent is the subagent's too
+            child.credentials = self.__dict__["credentials"]
+        child.tools_gate = self.tools_gate
+        child.pre_bash_hook, child.post_bash_hook = self.pre_bash_hook, self.post_bash_hook
+        child.observer = self._agent_observer(k, gone)
+        cfg = dict(self.cfg)
+        cfg["max_turns"] = AGENTS_MAX_TURNS
+        write_json(root / "config.json", cfg)
+        prompt = self.prompt.replace(str(self.h / "transcript.json"), str(root / "transcript.json"))
+        (root / "prompt.md").write_text(prompt.replace("Tools: bash, agent.", "Tool: bash.") + AGENT_NOTE,
+                                        encoding="utf-8")
+        child.start()
+        task = self._context_prefix() + str(args.get("task") or "")
+        child.items = [child.provider.user([{"type": "input_text", "text": task}])]
+        child.save_transcript()
+        return child
+
+    def merge_child(self, m: dict[str, Any]) -> None:
+        """Add a finished subagent's counters to this session's. What it used of its own context stays its own."""
+        with self._account_lock:
+            for key in ("model_calls", "input_tokens", "cached_tokens", "cache_write_tokens", "output_tokens",
+                        "reasoning_tokens", "model_latency_s", "throttle_waits", "throttle_wait_s", "tool_calls",
+                        "bash_calls", "cache_keepalives"):
+                self.meta[key] = self.meta.get(key, 0) + (m.get(key) or 0)
+            for key in ("cost_usd", "cache_keepalive_cost_usd"):
+                self.meta[key] = round(float(self.meta.get(key) or 0) + float(m.get(key) or 0), 6)
+            self.meta["cost_known"] = bool(self.meta.get("cost_known", True) and m.get("cost_known", True))
+            self.meta["agent_calls"] = self.meta.get("agent_calls", 0) + 1
+
+    def tool_agent(self, args: dict[str, Any], k: int, gone: threading.Event | None = None) -> str:
+        """Run the subagent of call *k* to its first reply; returns what the model gets to read: the reply, then
+        one status line. cancel() reaches it through the registry while it runs."""
+        self._check_cancel()
+        t1 = now()
+        child = self.spawn(args, k, gone)
+        with self._cancel_lock:
+            self._children[k] = child
+            if self._cancel.is_set():
+                child.cancel()
+        try:
+            with child._session_lock():
+                try:
+                    status, summary = child.run_turn(interactive=False)
+                except Cancelled:
+                    child.interrupted()
+                    status, summary = "cancelled", "stopped by the user"
+                child.finish(status, summary)
+        finally:
+            with self._cancel_lock:
+                self._children.pop(k, None)
+            self.merge_child(child.meta)
+            if hasattr(child.provider, "close"):
+                child.provider.close()
+        m = child.meta
+        text = summary.strip() or "(the agent returned no reply)"
+        outfile = self.out_path(k)
+        outfile.write_text(text, encoding="utf-8")
+        verdict = "finished" if status == "done" else f"did not finish: {summary or status}"
+        stats = f"{m['model_calls']} model calls · {m['bash_calls']} bash calls · {now() - t1:.1f}s"
+        self.journal("tool_result", tool="agent", call=k, status=status, duration_s=round(now() - t1, 1),
+                     model_calls=m["model_calls"], bash_calls=m["bash_calls"], chars=len(text),
+                     output=str(outfile), agent=str(child.h))
+        where = child.h / "transcript.json"
+        out = (text + "\n\n" if text else "") + f"[agent {verdict} · {stats} · transcript: {where}]"
+        return truncate_middle(out, int(self.cfg.get("tool_output_max_chars") or 40000), str(outfile))
+
+    def run_agents(self, jobs: list[tuple[int, dict[str, Any]]]) -> dict[int, str]:
+        """Run the subagents of one model response (at most AGENTS_MAX_PARALLEL at a time) and return what each
+        call gets to read, by call number. A stop reaches all of them; one that cannot be stopped is left behind
+        after ten seconds rather than hold the turn."""
+        results: dict[int, str] = {}
+        slots = threading.Semaphore(AGENTS_MAX_PARALLEL)
+        gone = threading.Event()       # set once the turn stopped waiting: a thread left behind reports nothing more
+
+        def run(k: int, args: dict[str, Any]) -> None:
+            result, started = "agent: the tool call did not run", False
+            try:
+                while not slots.acquire(timeout=0.2):
+                    self._check_cancel()
+                try:
+                    self.observe("tool_start", name="agent", args=args, call=k)   # before the agent can report
+                    started = True
+                    result = self.tool_agent(args, k, gone)
+                finally:
+                    slots.release()
+            except Cancelled:
+                result = "[agent did not finish: stopped by the user]"
+            except Exception as exc:  # noqa: BLE001  -- a subagent's failure is the model's to see, not a crash
+                result = f"agent: the tool call failed ({exc.__class__.__name__}: {exc})"
+                self.journal("tool_error", tool="agent", call=k, error=result[:3000])
+            if started and not gone.is_set():
+                self.observe("tool_end", name="agent", args=args, result=result, call=k)
+            results[k] = result
+
+        threads = [threading.Thread(target=run, args=job, name=f"dwicode-agent-{job[0]}", daemon=True) for job in jobs]
+        for t in threads:
+            t.start()
+        try:
+            for t in threads:
+                while t.is_alive() and not self._cancel.wait(0.2):
+                    pass
+        except BaseException:
+            self.cancel()               # Ctrl-C: the subagents stop with the turn
+            raise
+        finally:
+            for t in threads:
+                t.join(10)
+            gone.set()
+        for k, _ in jobs:
+            results.setdefault(k, "[agent did not finish: it did not stop when asked]")
+        return results
 
     def _wait_command(self, p: subprocess.Popen, timeout: int) -> int:
         deadline = time.monotonic() + timeout
@@ -1959,8 +2148,8 @@ class Agent:
                 self.journal("assistant", text=reply)
             if resp.get("input_transformations"):        # Anthropic: thinking blocks the API dropped (e.g. after edits)
                 self.journal("input_transformations", entries=resp["input_transformations"])
+            prepared: list[tuple[int, dict[str, Any], str | None, dict[str, Any], str | None]] = []
             for k, call in enumerate(calls, 1):
-                self._check_cancel()
                 name = call.get("name")
                 try:
                     args = json.loads(call.get("arguments") or "{}")
@@ -1969,10 +2158,32 @@ class Agent:
                 else:
                     result = call.get("invalid") or invalid_arguments(name, args)
                 m["tool_calls"] += 1
-                self.journal("tool_call", tool=name, args=json.dumps(args, ensure_ascii=False))   # whole: replay and traces need it
+                self.journal("tool_call", tool=name, call=k, args=json.dumps(args, ensure_ascii=False))   # whole
+                if name == "agent" and result is not None:
+                    # a call that cannot run (bad arguments) is over at once: a replay finds why it did not
+                    self.journal("tool_error", tool="agent", call=k, error=result[:3000])
+                prepared.append((k, call, name, args, result))
+            # The subagents of one response run together, wherever they stand among its other calls.
+            agents = {k: args for k, _, name, args, result in prepared if name == "agent" and result is None}
+            ran: set[int] = set()
+            for k, call, name, args, result in prepared:
+                if k in ran:
+                    continue
+                if k in agents:
+                    results = self.run_agents(list(agents.items()))      # bounds how many run at a time
+                    self._check_cancel()
+                    for j, other, *_ in prepared:
+                        if j in agents:
+                            self.items.append(self.provider.tool_result(other.get("call_id"), results[j]))
+                            ran.add(j)
+                    continue
+                self._check_cancel()
                 # output: where a bash command's output is being written, for a display to show it as it comes
-                self.observe("tool_start", name=name, args=args,
-                             output=str(self.out_path(k)) if name == "bash" and result is None else None)
+                if name == "agent":
+                    self.observe("tool_start", name="agent", args=args, call=k)   # shown as the agent call it is
+                else:
+                    self.observe("tool_start", name=name, args=args,
+                                 output=str(self.out_path(k)) if name == "bash" and result is None else None)
                 if result is None:
                     try:
                         if name == "bash":
@@ -1983,9 +2194,12 @@ class Agent:
                         raise
                     except Exception as exc:  # noqa: BLE001  -- a tool error is the model's to see, not a crash
                         result = f"{name}: the tool call failed ({exc.__class__.__name__}: {exc})"
-                        self.journal("tool_error", tool=name, error=result[:3000])
+                        self.journal("tool_error", tool=name, call=k, error=result[:3000])
                 self.items.append(self.provider.tool_result(call.get("call_id"), result))
-                self.observe("tool_end", name=name, args=args, result=result)
+                if name == "agent":
+                    self.observe("tool_end", name="agent", args=args, result=result, call=k)
+                else:
+                    self.observe("tool_end", name=name, args=args, result=result)
             # The next disposable session imports the new tool output too. Keep this estimate out of billing.
             if calls and self.cfg.get("provider") == _providers.COPILOT:
                 self.context_est = m["last_context_tokens"] + _compaction.estimate(self.items[response_start:])

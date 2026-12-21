@@ -18,6 +18,46 @@ from dwicode import __version__, session
 from dwicode.runtime.agent import image_mime
 
 MAX_OUTPUT_LINES = 400
+# The status line the harness ends an agent's tool result with: "[agent finished · 3 model calls · … ]". The
+# verdict says what became of the call; its text is the turn's own summary, so it is matched loosely.
+AGENT_TAIL = re.compile(r"(?:^|\n)\[agent (finished|did not finish: .*?)(?: · [^\]]*)?\]\s*$")
+AGENT_STOPPED = "[agent did not finish: stopped by the user]"
+AGENT_NOT_RUN = "agent: the tool call did not run"
+
+def agent_parts(result: str) -> tuple[str, str]:
+    """An agent call's result as what it said and what became of it: "finished", "stopped" (by the person),
+    "unfinished" (a limit or an error ended it) or "failed" (the call itself did not run). A stopped agent has
+    nothing to show: the words its result carries are the harness's own."""
+    m = AGENT_TAIL.search(result)
+    if not m:
+        return result.strip(), "failed"
+    verdict = m.group(1)
+    if verdict == "finished":
+        return result[:m.start()].strip(), "finished"
+    if verdict == "did not finish: stopped by the user":
+        return "", "stopped"
+    return result[:m.start()].strip(), "unfinished"
+
+def agent_reply(result: str) -> str:
+    """What an agent said, without the status line the harness ends its result with."""
+    return agent_parts(result)[0]
+
+def agent_result(entry: dict[str, Any]) -> str:
+    """An agent call's result from the journal, as the tool result text was: its reply, then the status line. A
+    call that never got a result (the turn was stopped) reads as what the model was told."""
+    r = entry.get("result")
+    if r is None:
+        return AGENT_STOPPED if entry.get("stopped") else AGENT_NOT_RUN
+    if r.get("error"):
+        return str(r["error"])
+    try:
+        text = Path(str(r.get("output"))).read_text(encoding="utf-8", errors="replace").strip()
+    except (OSError, ValueError):
+        text = "(the reply was not kept)"
+    status = r.get("status")
+    verdict = "finished" if status == "done" else "did not finish: stopped by the user" if status == "cancelled" \
+        else f"did not finish: {status or 'unknown'}"
+    return f"{text or '(the agent returned no reply)'}\n\n[agent {verdict}]"
 
 
 def journal(d: Path) -> Iterator[dict[str, Any]]:
@@ -88,8 +128,9 @@ def _known_calls(d: Path) -> dict[str, Any]:
 
 
 def timeline(d: Path, events: Iterable[dict[str, Any]] | None = None, first: int = 0) -> Iterator[dict[str, Any]]:
-    """Entries: user, shared, assistant, reasoning, bash, apply_patch, view_image, finish, edit, interrupt, refusal,
-    changes, step, turn_end. A rewind (Esc Esc) takes back everything from the message it went back before."""
+    """Entries: user, shared, assistant, reasoning, bash, apply_patch, view_image, agent, finish, edit, interrupt,
+    refusal, changes, step, turn_end. A rewind (Esc Esc) takes back everything from the message it went back
+    before."""
     out: list[dict[str, Any]] = []
     for e in _timeline(d, journal(d) if events is None else events):
         if e["kind"] != "rewind":
@@ -102,15 +143,22 @@ def timeline(d: Path, events: Iterable[dict[str, Any]] | None = None, first: int
 
 
 def _timeline(d: Path, events: Iterable[dict[str, Any]]) -> Iterator[dict[str, Any]]:
-    pending: dict[str, Any] | None = None
+    pending: dict[str, Any] | None = None    # a call of a journal that numbers none: its result comes next
+    calls: dict[tuple[Any, Any], dict[str, Any]] = {}   # numbered calls without a result, by (turn, call)
     # Only old, clipped entries need a (potentially large) transcript to recover the missing text.
     known = None
     for ev in events:
         kind = ev.get("kind")
-        if kind in ("user", "interrupt", "assistant", "rewind") and pending:   # a tool call that never got a result
-            pending["stopped"] = kind == "interrupt"
-            yield pending
-            pending = None
+        if kind in ("user", "interrupt", "assistant", "rewind"):
+            if pending:                       # a tool call that never got a result
+                pending["stopped"] = kind == "interrupt"
+                yield pending
+                pending = None
+        if kind in ("interrupt", "assistant", "rewind") or (kind == "user" and not ev.get("queued")):
+            while calls:                      # subagents still running when the turn was stopped, or left
+                entry = calls.pop(next(iter(calls)))
+                entry["stopped"] = kind == "interrupt"
+                yield entry
         if kind == "user":
             text = str(ev.get("text", ""))
             if ev.get("context_only"):
@@ -136,13 +184,28 @@ def _timeline(d: Path, events: Iterable[dict[str, Any]]) -> Iterator[dict[str, A
                 pending = None
                 yield {"kind": "finish", "summary": str(args.get("summary", "")), "partial": bool(args.get("_partial")),
                        "ts": ev.get("ts")}
-            else:
-                pending = {"kind": str(ev.get("tool")), "args": args, "result": None}
-        elif kind == "tool_result":
-            if pending and pending["kind"] == ev.get("tool"):
-                pending["result"] = ev
-                yield pending
+                continue
+            entry = {"kind": str(ev.get("tool")), "args": args, "result": None}
+            if ev.get("call") is None:
+                pending = entry
+            else:   # by number: the calls of one response run side by side, results come in any order
                 pending = None
+                key = (ev.get("turn"), ev.get("call"))
+                stale = calls.pop(key, None)   # a journal that numbers its calls again without a new turn
+                if stale:
+                    yield stale
+                entry["call"] = ev.get("call")
+                calls[key] = entry
+        elif kind == "tool_result" or (kind == "tool_error" and ev.get("tool") == "agent"):
+            # An agent call that failed is journalled as the error it was: that is its result.
+            entry = pending if ev.get("call") is None else calls.get((ev.get("turn"), ev.get("call")))
+            if entry and entry["kind"] == ev.get("tool"):
+                entry["result"] = ev
+                if entry is pending:
+                    pending = None
+                else:
+                    del calls[(ev.get("turn"), ev.get("call"))]
+                yield entry
         elif kind == "transcript_edit":
             yield {"kind": "edit", "you": ev.get("when") == "between turns", "before": ev.get("items_before"),
                    "after": ev.get("items_after"), "tokens_before": ev.get("tokens_before"),
@@ -167,6 +230,7 @@ def _timeline(d: Path, events: Iterable[dict[str, Any]]) -> Iterator[dict[str, A
             yield {"kind": "step", **{k: ev.get(k) for k in ("model", "input_tokens", "cached_tokens", "output_tokens")}}
     if pending:
         yield pending
+    yield from calls.values()
 
 
 def bash_output(entry: dict[str, Any]) -> str:
@@ -322,6 +386,15 @@ def export_html(d: Path) -> str:
                     + (f'<pre class="out">{html.escape(chr(10).join(lines))}</pre>' if lines else ""))
             out.append('<div class="entry">' + _tool("" if ok else "bad", "Bash", command.splitlines()[0] if command else "",
                                                      side, body) + "</div>")
+        elif k == "agent":
+            r = e.get("result") or {}
+            reply, state = agent_parts(agent_result(e))
+            side = f"{float(r.get('duration_s') or 0):.1f}s" if r else "interrupted"
+            out.append('<div class="entry">' + _tool("" if state == "finished" else "bad", "Agent",
+                                                     str(e["args"].get("description") or ""),
+                                                     f"{side} · {state}" if state != "finished" else side,
+                                                     f'<div class="reply">{_md(reply)}</div>' if reply else "",
+                                                     open_=True) + "</div>")
         elif k == "apply_patch":
             r = e.get("result") or {}
             patch = str(e["args"].get("patch") or e["args"].get("_truncated") or "")

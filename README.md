@@ -15,9 +15,9 @@
 **An agent harness that leaves the decisions to the model.**
 
 Dwicode is a fork of [FreeHand](https://github.com/microsoft/FreeHand) by Microsoft Research (MIT). It gives a
-frontier model a runtime description of about 200 words, one `bash` tool, and control over its own context. The
-paper and the benchmark results behind that design describe FreeHand; they have not been re-run for this fork
-([Upstream](#upstream)).
+frontier model a runtime description of about 200 words, `bash`, an `agent` tool that starts a subagent when the
+model asks for one, and control over its own context. The paper and the benchmark results behind that design
+describe FreeHand; they have not been re-run for this fork ([Upstream](#upstream)).
 
 **Use it with a frontier model.** Dwicode leaves the decisions to the model, so it pays off when the model can make
 them well: with weaker models, traditional harnesses still do better.
@@ -89,9 +89,13 @@ For weaker models these presets are a crutch; for frontier models they become a 
 | Decision | Typical harness | Dwicode |
 |---|---|---|
 | How to approach the task (strategy) | rules, workflows and reminders in a long system prompt | a purely descriptive runtime prompt, with no rules |
-| What tools to use (execution) | dozens of pre-designed tools | one `bash` tool, from which the model builds what the task needs |
+| What tools to use (execution) | dozens of pre-designed tools | `bash`, plus an `agent` tool that starts a subagent for a task that deserves a context of its own |
 | How long a command runs (execution) | fixed timeouts and poll intervals | the model sets each command's timeout and can run jobs detached |
 | What stays in context (memory) | automatic compaction at a fixed threshold | the model manages its own context at runtime |
+
+The `agent` tool decides nothing by itself: a subagent starts only when the model calls it, with the task the
+model writes. It gets `bash` alone, no part of the conversation, and returns one reply; several calls in one
+response run at the same time.
 
 Automatic compaction is still available as an option and is off by default. If you prefer it, turn it on in
 **Settings → Context** or in `config.json`; see [docs/config.md](docs/config.md#optional-context-compaction).
@@ -99,7 +103,8 @@ While it is off, a last-resort fallback summarizes only when the context would n
 a small model does not end its turn there.
 Its implementation is adapted from [pi](https://github.com/badlogic/pi-mono).
 
-Before the task begins the model sees about 0.35K tokens and one tool. After every turn it also sees its own meter:
+Before the task begins the model sees a short runtime prompt and two tools, `bash` and `agent`. After every turn it
+also sees its own meter:
 context size, tokens (with the cached share), cost and elapsed time.
 
 The model-facing side stays this small on purpose. The human-facing side is complete: the desktop app (beta), a

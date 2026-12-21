@@ -1830,3 +1830,10 @@ dialog.settings .connections-panel .connection-model-row .wb-field input { width
     width: 0; flex: 1; min-width: 0;
   }
 }
+
+/* A subagent's step: titled by what it was asked to do, its reply shown as the Markdown it is. */
+.step.agent .cmd b { color: var(--violet); }
+.step.agent .tool-output { padding: 2px 0 10px; color: var(--ink); }
+.step.agent .tool-output > :first-child { margin-top: 0; }
+.step.agent .tool-output > :last-child { margin-bottom: 0; }
+.step.agent .tool-output:empty { display: none; }

@@ -45,7 +45,11 @@ def doing(event: dict[str, Any], was: dict[str, Any] | None) -> dict[str, Any] |
     conversation's own live line keeps it: what Activity shows, so it says what the conversation says."""
     kind = event.get("type")
     label = {"label": was["label"]} if was and was.get("label") else {}
+    if kind == "agent_event":                       # what a subagent is at says nothing about the turn itself
+        return was
     if kind in ("model_call", "reasoning", "tool_end", "retry_end"):
+        if kind == "tool_end" and event.get("name") == "agent":
+            return was                              # one of several ended: the turn is at what it was
         return was if kind == "reasoning" and was and was["kind"] == "thinking" else {"kind": "thinking", **label}
     if kind == "text":
         return was if was and was["kind"] == "writing" else {"kind": "writing", **label}
@@ -56,6 +60,8 @@ def doing(event: dict[str, Any], was: dict[str, Any] | None) -> dict[str, Any] |
         line = description or next((ln.strip() for ln in str(args.get("command") or "").splitlines() if ln.strip()), "")
         if description:
             label = {"label": description}
+        if event.get("name") == "agent":
+            return {"kind": "tool", "text": "agent", **label}
         return ({"kind": "command", "text": line[:160], **label} if event.get("name") == "bash"
                 else {"kind": "tool", "text": str(event.get("name") or ""), **label})
     if kind == "retry":
@@ -241,6 +247,17 @@ def history(d: Path, records: list[dict[str, Any]] | None = None, first: int = 0
             out.append({"type": "turn_end", "status": e["status"], "summary": e["summary"], "at": e.get("ts")})
         elif k == "changes":
             out.append({"type": "changes", "files": e["files"], "commit": e.get("commit"), "to": e.get("to")})
+        elif k == "agent":
+            r = e.get("result") or {}
+            took = f"{float(r.get('duration_s') or 0):.1f}s" if r and r.get("duration_s") is not None else ""
+            if r:
+                reply, state = ui.agent_parts(ui.agent_result(e))
+            else:                               # still running, or the turn was stopped before it finished
+                reply, state = "", "stopped" if e.get("stopped") else "no result"
+            entry = {"type": "tool", "name": "agent", "call": e.get("call"), "args": e["args"], "done": bool(r),
+                     "ok": state == "finished", "status": took if state == "finished" else " · ".join(
+                         p for p in (took, state) if p), "output": clip(reply), "at": (r or {}).get("ts")}
+            out.append(entry)
         elif k in ("bash", "apply_patch", "view_image"):
             r = e.get("result") or {}
             args = e["args"] if "_truncated" not in e["args"] else {"command": e["args"]["_truncated"]}
@@ -549,16 +566,26 @@ class Controller:
                 self.emit({"type": "block_end"})
         elif kind == "tool_start":
             self._turn_tools += 1
-            self.emit({"type": "tool_start", "name": data["name"], "args": data["args"]})
+            event = {"type": "tool_start", "name": data["name"], "args": data["args"]}
+            if data["name"] == "agent":
+                event["call"] = data.get("call")       # its number tells several running ones apart
+            self.emit(event)
             if data["name"] == "bash":
                 self.follow_output()
         elif kind == "tool_end":
             if self.tail:
                 self.tail.set()
             output, ok, status = str(data["result"]), True, ""
+            event = {"type": "tool_end", "name": data["name"]}
             if data["name"] == "bash":
                 output, ok, status = ui.bash_parts(output)
-            self.emit({"type": "tool_end", "name": data["name"], "output": clip(output), "ok": ok, "status": status})
+            elif data["name"] == "agent":
+                output, state = ui.agent_parts(output)
+                ok, status = state == "finished", "reply" if state == "finished" else state
+                event.update(args=data["args"], call=data.get("call"))
+            self.emit({**event, "output": clip(output), "ok": ok, "status": status})
+        elif kind == "agent_event":
+            self.emit({"type": "agent_event", "call": data["agent"], "event": data["event"], "data": data["data"]})
         elif kind == "compaction_start":
             self.emit({"type": kind})
         elif kind in ("compaction", "compaction_failed"):

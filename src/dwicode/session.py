@@ -885,10 +885,17 @@ def export_markdown(d: Path, max_output_lines: int = 60) -> str:
                 open_console = True
             elif ev.get("tool") == "apply_patch":
                 out += [f"{fence}diff", str(args.get("patch", "")).strip(), fence, ""]
+            elif ev.get("tool") == "agent":
+                out += [f"> ◈ Agent: {args.get('description', '')}", ""]
             elif ev.get("tool") == "finish":
                 out += [f"**Finished:** {args.get('summary', '')}", ""]
             else:
                 out += [f"`{ev.get('tool')}` {json.dumps(args)}", ""]
+        elif kind == "tool_result" and ev.get("tool") == "agent":
+            reply, state = export.agent_parts(export.agent_result({"result": ev}))
+            out += [f"**Agent's reply** ({state})", "", reply or "(none)", ""]
+        elif kind == "tool_error" and ev.get("tool") == "agent":
+            out += [f"**Agent failed**: {ev.get('error', '')}", ""]
         elif kind == "tool_result" and ev.get("tool") == "bash":
             if not open_console:
                 out += [f"{fence}console"]

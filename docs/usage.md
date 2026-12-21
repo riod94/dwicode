@@ -127,6 +127,26 @@ The first message of a session carries the environment (cwd, OS, shell, date, gi
 (`CLAUDE.md` where a directory has no `AGENTS.md`), and one line per skill. The system prompt is
 [`src/dwicode/prompt.md`](../src/dwicode/prompt.md): seven lines.
 
+## Subagents
+
+Besides `bash`, the model has an `agent` tool: it starts another agent for one self-contained task and reads its
+final reply. Nothing is delegated unless the model calls it.
+
+- The subagent starts with an empty context: it gets the task the model wrote, the same first-message context
+  (environment, instructions, skills) and nothing of the conversation. It has `bash` only and cannot start
+  agents, so its reply has to carry everything its parent needs to go on.
+- Several `agent` calls in one model response run at the same time (at most four; the rest wait for a place).
+  They share the working directory: they should read, or change different files.
+- A subagent gets at most 40 rounds (one model call each). One that hits the limit says it did not finish.
+- The token use and cost of every subagent count in the session's totals; its own context stays its own.
+- Esc stops the turn and every subagent.
+- Each subagent has its own session directory under `agents/` in the session folder, with its own transcript;
+  its request trace lies beside the session's, outside what the model can read.
+
+In the terminal each agent is shown as `◈ Agent <description>`, with its reply in Markdown and how it ended
+(`finished`, `unfinished` or `stopped`). In the browser and the desktop app it is a step of the work, titled by
+its description, which opens on its reply.
+
 ## Skills
 
 A skill is a directory with a `SKILL.md` that opens with its name and description (the
@@ -155,7 +175,7 @@ the `/` menu. It sends a message as you would type it; Dwicode's own commands ke
 
 ## MCP servers
 
-Dwicode gives the model one tool, bash, and MCP does not change that: a server is reached with a command.
+Dwicode gives the model bash and agent, and MCP does not change that: a server is reached with a command.
 
 ```bash
 dwicode mcp add files -- npx -y @modelcontextprotocol/server-filesystem ~/notes   # a server started as a process

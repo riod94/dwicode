@@ -86,6 +86,8 @@ const desktop = window.dwicodeDesktop || null;
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 const view = {
   cwd: undefined, overview: null, session: null, state: null, stream: null, text: null, tool: null,
+  agents: new Map(),                                   // subagents under way, by call: their box and what they are at
+  agentsStopped: new Set(),                            // calls shown stopped when the turn ended: no late result
   group: null, working: null, pendingRender: false, paced: new Set(), waiting: [], images: [], turnStart: 0,
   label: "", workDescription: "", filter: "",
   editing: null, popupItems: [], popupAt: 0, popupPick: null, drawer: null,
@@ -889,7 +891,9 @@ function liveDescription() {
 }
 
 function liveLabel() {
-  return view.state?.stopping ? "Stopping…" : liveDescription() || "Working";
+  if (view.state?.stopping) return "Stopping…";
+  if (view.agents.size) return `Running ${view.agents.size} agent${view.agents.size > 1 ? "s" : ""}`;
+  return liveDescription() || "Working";
 }
 
 function addTool(name, args) {
@@ -900,9 +904,13 @@ function addTool(name, args) {
     run.open = true;
   }
   const summary = el("summary");
-  const description = name === "bash" ? toolDescription(args) : "";
+  const isAgent = name === "agent";
+  const description = name === "bash" || isAgent ? toolDescription(args) : "";
   const cmd = el("span", description ? "cmd description" : "cmd");
-  if (description) cmd.textContent = description;
+  if (isAgent) {
+    cmd.append(el("b", "", "Agent"), description || "no description");
+    box.classList.add("agent");
+  } else if (description) cmd.textContent = description;
   else if (name === "bash") cmd.append(icon("prompt"), String(args.command ?? ""));
   else cmd.textContent = `${name} ${JSON.stringify(args)}`;
   const status = el("span", "status", "running");
@@ -917,12 +925,13 @@ function addTool(name, args) {
     source.setAttribute("aria-label", "Bash command");
     box.append(source);
   }
-  const output = el("pre", "tool-output");
+  const output = el(isAgent ? "div" : "pre", isAgent ? "tool-output say" : "tool-output");
   output.tabIndex = 0;
-  output.setAttribute("aria-label", "Command output");
+  output.setAttribute("aria-label", isAgent ? "Agent reply" : "Command output");
   box.append(output);
   box.open = !description;
-  return { box, output, status, args, command: String(args.command ?? name), started: Date.now(), live: "" };
+  return { box, output, status, args, command: String(args.command ?? name), started: Date.now(), live: "",
+           agent: isAgent, step: "" };
 }
 
 function endTool(tool, data) {
@@ -931,8 +940,12 @@ function endTool(tool, data) {
   tool.box.classList.toggle("stopped", stopped);
   tool.box.classList.toggle("failed", data.ok === false && !stopped);
   tool.status.textContent = data.status || "";
-  tool.output.textContent = data.output || (data.done === false ? "" : "(no output)");
-  tool.box.open = data.ok === false;
+  if (tool.agent) {                                   // what an agent said, as it wrote it: Markdown
+    const reply = data.output || (stopped || data.done === false ? "" : "(no reply)");
+    renderMarkdown(tool.output, reply);
+    tool.output.dataset.raw = reply;
+  } else tool.output.textContent = data.output || (data.done === false ? "" : "(no output)");
+  tool.box.open = tool.agent ? Boolean(data.output) : data.ok === false;
 }
 
 // A turn that is over keeps its answer in sight. Its commands and context edits fold into one line above the
@@ -1159,6 +1172,9 @@ function tick() {
   const took = boxes[boxes.length - 1];
   if (took && view.turnStart) took.textContent = duration((Date.now() - view.turnStart) / 1000);
   if (view.tool) view.tool.status.textContent = `running · ${duration((Date.now() - view.tool.started) / 1000)}`;
+  for (const tool of view.agents.values()) {
+    tool.status.textContent = `${tool.step || "running"} · ${duration((Date.now() - tool.started) / 1000)}`;
+  }
 }
 setInterval(tick, 1000);
 const working = (label) => { view.label = label; tick(); };
@@ -1693,7 +1709,7 @@ function contextLine(what, note, cls = "") {
 // Whether the model works on this session: here, or in another Dwicode process (the terminal, another window).
 const atWork = (state) => Boolean(state && (state.busy || state.elsewhere));
 
-const FOLDS_LIVE = new Set(["model_call", "tool_start", "tool_end", "context_edit"]);
+const FOLDS_LIVE = new Set(["model_call", "tool_start", "tool_end", "agent_event", "context_edit"]);
 
 const CALL_THROUGH = new Set(["reasoning", "text", "tool_start", "assistant", "context_edit", "turn_end", "interrupt",
   "retry_end", "transport_fallback"]);
@@ -1714,6 +1730,7 @@ function show(ev) {
     syncLatest();
   }
   if (view.retry && CALL_THROUGH.has(ev.type)) { view.retry = null; drawRetry(); }
+  if (ev.type === "agent_event" && view.agents.size && !view.replaying) foldLive();   // the line follows the agents
   showEvent(ev);
   const busy = atWork(view.state);
   if ((ev.type === "user" || ev.type === "model_call") && (busy || ev.type === "model_call")) ensureLive();
@@ -1721,7 +1738,7 @@ function show(ev) {
 }
 
 function showEvent(ev) {
-  if (view.editing && !["tool_output", "tool_end", "context_edit"].includes(ev.type)) {
+  if (view.editing && !["tool_output", "tool_end", "agent_event", "context_edit"].includes(ev.type)) {
     view.editing.remove();                            // the command did not edit the context after all
     view.editing = null;
   }
@@ -1830,6 +1847,7 @@ function showEvent(ev) {
     }
     case "model_call":
       view.callNodes = new Set();
+      view.agentsStopped.clear();                 // each response numbers its calls from 1 again
       view.retry = null;
       drawRetry();
       // the message is on disk by now (the request is being made), so the sidebar can list and order it
@@ -1866,6 +1884,14 @@ function showEvent(ev) {
       }
       break;
     case "tool_start":
+      if (ev.name === "agent") {                        // a subagent: its own box, several can run at once
+        view.callNodes = new Set();
+        closeBlocks();
+        view.agentsStopped.delete(ev.call);
+        if (!view.agents.has(ev.call)) view.agents.set(ev.call, addTool("agent", ev.args));
+        working("running an agent");
+        break;
+      }
       view.callNodes = new Set();
       closeBlocks();
       view.tool = addTool(ev.name, ev.args);
@@ -1889,12 +1915,32 @@ function showEvent(ev) {
         if (follow) output.scrollTop = output.scrollHeight;
       }
       break;
-    case "tool_end":
+    case "tool_end": {
+      if (ev.name === "agent") {
+        if (view.agentsStopped.has(ev.call)) break;    // already shown stopped when the turn ended
+        // its start was missed (the page was opened after it began): the result is shown all the same
+        const agent = view.agents.get(ev.call) || addTool("agent", ev.args || {});
+        view.agents.delete(ev.call);
+        endTool(agent, ev);
+        working(view.agents.size ? "running an agent" : "thinking");
+        if (!view.replaying) refreshChangedSoon();
+        break;
+      }
       if (view.tool) endTool(view.tool, ev);
       view.tool = null;
       working("thinking");
       if (!view.replaying) refreshChangedSoon();      // workspace overview follows files changed by commands
       break;
+    }
+    case "agent_event": {
+      // What a subagent is at: its words and its command output stay in its own session, here only the step.
+      const tool = view.agents.get(ev.call);
+      if (tool) {
+        const step = { model_call: "thinking", tool_start: "running a command" }[ev.event];
+        if (step) { tool.step = step; tick(); }
+      }
+      break;
+    }
     case "tool":
       closeBlocks();
       view.workDescription = toolDescription(ev.args) || view.workDescription;
@@ -1990,6 +2036,11 @@ function showEvent(ev) {
           : "Stopped mid-reply: the model does not keep this part, and it is gone on a reload."));
       }
       if (view.tool) { endTool(view.tool, { ok: false, status: "stopped", output: view.tool.live }); view.tool = null; }
+      for (const [call, tool] of view.agents) {
+        endTool(tool, { ok: false, status: "stopped", output: "" });
+        view.agentsStopped.add(call);
+      }
+      view.agents.clear();
       endGroup();
       const good = ev.status === "replied" || ev.status === "done";
       if (!view.replaying && !Array.isArray(view.state?.queued_messages)) {
@@ -2078,14 +2129,25 @@ function withLinks(node, text) {
 
 function replay(history, busy, root) {
   Object.assign(view, { replayRoot: root, replaying: true, retry: null, callNodes: new Set(), text: null,
-    tool: null, group: null, editing: null, workDescription: "", paced: new Set(), userMessages: new Set(),
+    tool: null, agents: new Map(), agentsStopped: new Set(), group: null, editing: null, workDescription: "",
+    paced: new Set(), userMessages: new Set(),
     sent: [], asked: null, clock: 0 });
   const last = history.at(-1);
-  const running = busy && last?.type === "tool" && !last.done;   // opened mid-turn: this command is still going
+  // Opened mid-turn: the steps of the turn under way that have no result yet are still going.
+  let from = history.length;
+  while (from > 0 && history[from - 1].type !== "turn_end" && !(history[from - 1].type === "user"
+    && !history[from - 1].queued)) from--;
+  const going = (ev, i) => busy && i >= from && ev.type === "tool" && !ev.done;
   try {
-    for (const ev of running ? history.slice(0, -1) : history) show(ev);
+    let command = null;
+    for (let i = 0; i < history.length; i++) {
+      const ev = history[i];
+      if (going(ev, i) && ev.name === "agent") { view.agents.set(ev.call, addTool("agent", ev.args)); continue; }
+      if (going(ev, i)) { command = ev; continue; }
+      show(ev);
+    }
     closeBlocks();
-    if (running) view.tool = addTool(last.name, last.args);
+    if (command) view.tool = addTool(command.name, command.args);
     if (!busy) { endGroup(); foldTurn(); }
   } finally {
     view.replaying = false;
@@ -3716,7 +3778,7 @@ function clearSession(loading = false) {
   stopListening();
   clearTimeout(view.retryTimer);
   Object.assign(view, { retry: null, callNodes: new Set(), session: null, stream: null,
-    text: null, tool: null, group: null, waiting: [],
+    text: null, tool: null, agents: new Map(), agentsStopped: new Set(), group: null, waiting: [],
                        userMessages: new Set(), sent: [], workDescription: "" });
   bringDraft();
   setWorking(false);
@@ -6090,7 +6152,7 @@ async function openSettings(tab = null, adding = null) {
         mark.alt = "";
         const words = el("div");
         words.append(el("b", "", `Dwicode ${data.version}`),
-                     el("span", "", "One loop, one bash tool, and a transcript the model edits itself."));
+                     el("span", "", "One loop, two tools, and a transcript the model edits itself."));
         hero.append(mark, words);
         pane.append(hero, el("h3", "", "Where things are"));
         for (const [label, path] of [["Settings", data.paths.config], ["Conversations", data.paths.sessions]]) {

@@ -1,6 +1,6 @@
 """MCP servers, reached from the command line: `dwicode mcp tools <server>`, `dwicode mcp call <server> <tool>`.
 
-Dwicode gives the model one tool, bash, and that does not change here. A session whose person has set up MCP
+Dwicode gives the model bash and agent, and that does not change here. A session whose person has set up MCP
 servers is told their names and these two commands in its first message; the model lists a server's tools when it
 wants them and calls one like any other command. No tool schema is in the context until the model asks for it.
 

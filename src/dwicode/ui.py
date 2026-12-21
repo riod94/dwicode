@@ -458,6 +458,7 @@ def paste_lines(data: str) -> int:
 
 
 STOPPED = "[stopped]"     # the result of a command the person stopped with Esc, which never sent one
+agent_reply, agent_result, agent_parts = export.agent_reply, export.agent_result, export.agent_parts
 
 
 def bash_parts(result: str) -> tuple[str, bool, str]:
@@ -642,6 +643,8 @@ class Renderer:
         self.heard = False                   # a byte of this model call has come back
         self.server = "the server"           # who is waited for, by its host name
         self.tool_file: str | None = None    # where the running command's output is being written
+        self.agents: dict[int, dict[str, Any]] = {}   # subagents under way, by call: their task and their latest step
+        self.agent_t0: dict[int, float] = {}          # when each started, for the clock beside it
         self._tail: tuple[Any, list[str]] = (None, [])
         self.logc: Any = None                # the full screen's LogConsole: lets a retry take a cut reply back
         self.call_state: tuple[Any, ...] | None = None
@@ -657,6 +660,8 @@ class Renderer:
         """What the model is doing right now, for the activity line: the reasoning step under way by its title,
         else writing, running a command, or thinking. A call tried again counts down to its next attempt and says
         why; a call nothing has come back for yet says it waits for the server (no model thinks without a byte)."""
+        if self.agents:
+            return f"Running {len(self.agents)} agent{'s' * (len(self.agents) > 1)}"
         if self.tool and self.tool[0] == "bash":
             return "Running"
         if self.retrying:
@@ -888,6 +893,23 @@ class Renderer:
                     self.close_line()
                     if event != "response.completed":
                         self.spinner.start("thinking")
+        elif kind == "tool_start" and data.get("name") == "agent":
+            self.settle()
+            self.agent_t0[data["call"]] = time.time()
+            self.agents[data["call"]] = {"args": data["args"], "step": ""}
+            self.spinner.start("running an agent")
+        elif kind == "tool_end" and data.get("name") == "agent":
+            k = data["call"]
+            if k in self.agents:                  # not one already shown stopped by interrupted()
+                self.agents.pop(k)
+                self.tool_end("agent", data["args"], str(data["result"]), call=k)
+                if self.agents:                   # headless runs have the spinner, not the activity area
+                    self.spinner.start("running an agent")
+        elif kind == "agent_event":
+            k = data["agent"]
+            if k in self.agents:
+                step = {"model_call": "thinking", "tool_start": "running a command"}.get(data["event"])
+                self.agents[k]["step"] = step or self.agents[k]["step"]
         elif kind == "tool_start":
             self.settle()
             self.tool_file, self._tail = data.get("output"), (None, [])
@@ -988,6 +1010,9 @@ class Renderer:
     def interrupted(self) -> None:
         if self.group and self.group.calls and self.group.calls[-1]["result"] is None:
             self.group.calls[-1]["result"] = STOPPED      # its run reads "Ran …", not "Running …", from here on
+        for k in sorted(self.agents):
+            self.tool_end("agent", self.agents[k]["args"], export.AGENT_STOPPED, call=k)
+        self.agents = {}
         self.settle(finished=False)
         t = Text("Interrupted", style="err")
         t.append(" · tell the model what to do instead", style="dim")
@@ -1009,6 +1034,9 @@ class Renderer:
                 pass
             room -= 2 + sum(len(text) for _, text in notes)
             return [("shell", "$ "), ("", tui.fit(lines[0], max(room, 12))), *notes]
+        if name == "agent":
+            return [("accent", "◈ "), ("bold", "Agent "),
+                    ("", tui.fit(clean(str(args.get("description") or "no description")), max(room - 9, 12)))]
         shown = tui.fit(clean(json.dumps(args, ensure_ascii=False)), max(room - len(str(name)) - 2, 12))
         return [("bold", str(name)), ("", f"({shown})")]
 
@@ -1049,8 +1077,12 @@ class Renderer:
         if name == "bash":
             self.spinner.start("running")
 
-    def tool_end(self, name: str, args: dict[str, Any], result: str) -> None:
+    def tool_end(self, name: str, args: dict[str, Any], result: str, call: int | None = None) -> None:
         self.spinner.stop()
+        if call is not None:                      # one of several under way: it ends without ending the run
+            self.heard = True
+            self.agent_done(name, args, result, time.time() - self.agent_t0.pop(call, time.time()))
+            return
         self.tool, self.phase, self.phase_t0 = None, "thinking", time.time()
         self.tool_file, self.heard = None, True
         if name == "bash" and self.live and self.group:
@@ -1070,8 +1102,27 @@ class Renderer:
                 self.c.print(head)
             self.output_lines(body, "" if self.live or ok else status)
             self.last_output = (head, result)
+        elif name == "agent":
+            self.agent_done(name, args, result, None)
         else:
             self.result(name, args, False, result.splitlines()[:3])
+
+    def agent_done(self, name: str, args: dict[str, Any], result: str, took: float | None = None) -> None:
+        """An agent that finished: its reply as Markdown under its line, which says how long it took where this
+        session saw it start (a replay has the journal's duration instead)."""
+        self.close_line()
+        self.gap("tool")
+        reply, state = agent_parts(result)
+        meta = Text(" · ".join([p for p in (tui.duration(took) if took else "", "" if state == "finished" else state)
+                                if p]), style="dim" if state == "finished" else "err")
+        head = Deferred(lambda: self.header(name, args, meta))
+        self.c.print(head)
+        if reply:
+            self.reply(reply)
+        elif state != "stopped":
+            self.c.print(self.threaded(Text("(no reply)", style="dim")))
+        self.in_reply = False                               # the next reply the model writes starts its own branch
+        self.last_output = (self.header(name, args), result)
 
     def end_group(self) -> None:
         """The run of commands is over: it becomes its summary line (printed now where it could not be drawn live)."""
@@ -1250,6 +1301,10 @@ class Renderer:
                     else f"[exit {r.get('exit_code')}, {float(r.get('duration_s') or 0):.1f}s]")
             self.tool_start("bash", entry["args"])
             self.tool_end("bash", entry["args"], export.bash_output(entry).rstrip("\n") + "\n" + tail)
+        elif k == "agent":
+            r = entry.get("result") or {}
+            self.agent_done("agent", entry["args"], agent_result(entry),
+                            float(r["duration_s"]) if r and r.get("duration_s") is not None else None)
         elif k in ("bash", "apply_patch", "view_image"):
             r = entry.get("result") or {}
             ok = (r.get("exit_code") == 0 and not r.get("killed")) if k == "bash" else r.get("ok", True) is not False
@@ -1464,6 +1519,13 @@ class Interactive:
         doing = tui.fit(doing, max(width - len(tail) - 6, 12))
         out += shimmer(doing if doing.endswith("…") else doing + "…", now, p, r.theme)
         out.append(("class:dim", tail))
+        for k, info in list(r.agents.items()):
+            step = info["step"] or "starting"
+            clock = " · " + tui.duration(now - r.agent_t0.get(k, now))
+            first = clean(str(info["args"].get("description") or "agent")).strip().splitlines() or [""]
+            out += [("class:rule", "\n" + PIPE + "  "), ("class:accent", "◈ "),
+                    ("", tui.fit(first[0], max(width - 12 - len(clock) - len(step), 12))),
+                    ("class:dim", f" · {step}{clock}")]
         tool, started = r.tool, r.phase_t0
         if tool and tool[0] == "bash":
             clock = " · " + tui.duration(now - started)
@@ -3450,10 +3512,17 @@ class JsonEvents:
                 self.emit({"type": name, "delta": data["data"].get("delta", "")})
         elif kind == "model_call":
             self.emit({"type": "model_call", "turn": data.get("turn")})
-        elif kind == "tool_start":
-            self.emit({"type": "tool_start", "name": data["name"], "args": data["args"]})
-        elif kind == "tool_end":
-            self.emit({"type": "tool_end", "name": data["name"], "result": str(data["result"])})
+        elif kind in ("tool_start", "tool_end"):
+            event = {"type": kind, "name": data["name"]}
+            if kind == "tool_start":
+                event["args"] = data["args"]
+            else:
+                event["result"] = str(data["result"])
+            if data.get("call") is not None:       # a subagent: its number tells several running ones apart
+                event["call"] = data["call"]
+            self.emit(event)
+        elif kind == "agent_event":
+            self.emit({"type": "agent_event", "call": data["agent"], "event": data["event"], "data": data["data"]})
         elif kind == "transcript_edit":
             self.emit({"type": "context_edit", **{k: v for k, v in data.items()}})
         elif kind in ("retry", "transport_fallback", "compaction_start", "compaction", "compaction_failed"):

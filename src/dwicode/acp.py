@@ -94,6 +94,7 @@ class Conversation:
         self.status = "error"
         self.not_sent = False               # the turn ended before the prompt was recorded
         self.tool: str | None = None
+        self.agents: dict[Any, str] = {}       # subagents under way, by call: their ACP tool call IDs
         self.output = ""
         self.finished: threading.Thread | None = None
         ctl.listeners.append(self.event)
@@ -114,10 +115,30 @@ class Conversation:
         self.update(sessionUpdate="tool_call", toolCallId=self.tool, title=str(args.get("description") or name),
                     kind="execute" if name == "bash" else "other", status="in_progress", rawInput=args)
 
-    def tool_update(self, text: str, status: str) -> None:
-        if self.tool:
-            self.update(sessionUpdate="tool_call_update", toolCallId=self.tool, status=status,
+    def tool_update(self, text: str, status: str, tool: str | None = None) -> None:
+        tool = tool or self.tool
+        if tool:
+            self.update(sessionUpdate="tool_call_update", toolCallId=tool, status=status,
                         content=[{"type": "content", "content": {"type": "text", "text": text}}])
+
+    def agent_start(self, event: dict[str, Any]) -> None:
+        """A subagent begins: a tool call of its own, titled by what it was asked to do."""
+        args = event.get("args") or {}
+        tool = uuid.uuid4().hex
+        self.agents[event.get("call")] = tool
+        self.update(sessionUpdate="tool_call", toolCallId=tool, title=str(args.get("description") or "Agent"),
+                    kind="other", status="in_progress", rawInput=args)
+
+    def agent_event(self, event: dict[str, Any]) -> None:
+        """What a subagent is doing: its own tool call is shown as such, the rest as a line under its title."""
+        tool, data = self.agents.get(event.get("call")), event.get("data") or {}
+        if not tool:
+            return
+        if event.get("event") == "tool_start":
+            self.tool_update(f"running: {str((data.get('args') or {}).get('description') or 'a command')}",
+                             "in_progress", tool)
+        elif event.get("event") == "model_call":
+            self.tool_update("thinking", "in_progress", tool)
 
     def event(self, event: dict[str, Any]) -> None:
         with self.lock:
@@ -129,6 +150,14 @@ class Conversation:
             elif kind in ("retry", "transport_fallback"):
                 # ACP chunks cannot be retracted; separate a restarted response from its partial predecessor.
                 self.text("agent_message_chunk", "\n\n[Retrying the model request; partial output may repeat.]\n\n")
+            elif kind == "tool_start" and event.get("name") == "agent":
+                self.agent_start(event)
+            elif kind == "agent_event":
+                self.agent_event(event)
+            elif kind == "tool_end" and event.get("name") == "agent":
+                tool = self.agents.pop(event.get("call"), None)
+                if tool:
+                    self.tool_update(str(event.get("output") or ""), "completed" if event.get("ok") else "failed", tool)
             elif kind == "tool_start":
                 self.start_tool(event)
             elif kind == "tool_output" and self.tool:
@@ -168,6 +197,9 @@ class Conversation:
                     if self.tool:
                         self.tool_update(self.output, "failed")
                         self.tool = None
+                    for call, tool in list(self.agents.items()):
+                        self.tool_update("stopped", "failed", tool)
+                    self.agents.clear()
                     reasons = {"replied": "end_turn", "done": "end_turn", "stopped_refusal": "refusal",
                                "stopped_max_turns": "max_turn_requests", "context_full": "max_tokens"}
                     if self.not_sent:
@@ -210,6 +242,11 @@ class Conversation:
                     data, mime = self.ctl.image_file(str(self.ctl.dir / "images" / name))
                     self.update(sessionUpdate="user_message_chunk", content={"type": "image", "mimeType": mime,
                                                                             "data": base64.b64encode(data).decode()})
+            elif kind == "tool" and event.get("name") == "agent":
+                self.agent_start(event)
+                tool = self.agents.pop(event.get("call"), None)
+                if tool:
+                    self.tool_update(event.get("output", ""), "completed" if event.get("ok") else "failed", tool)
             elif kind == "tool":
                 self.start_tool(event)
                 self.tool_update(event.get("output", ""), "completed" if event.get("ok") else "failed")
