@@ -173,7 +173,8 @@ SOFTWARE.
 
 ## 6. Inter
 
-- **Used in:** the Dwicode wordmark outlines in `src/dwicode/web/logo-on-light.svg`, `src/dwicode/web/logo-on-dark.svg`,
+- **Used in:** the Dwicode D and wordmark outlines in `src/dwicode/web/favicon.svg`,
+  `src/dwicode/web/logo-on-light.svg`, `src/dwicode/web/logo-on-dark.svg`,
   `src/dwicode/web/splash.svg`, `docs/assets/readme-header-light.svg` and `docs/assets/readme-header-dark.svg`
   (glyph outlines from Inter Bold, converted to SVG paths; the font file itself is not shipped)
 - **Source:** https://github.com/rsms/inter

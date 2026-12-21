@@ -33,14 +33,14 @@ def test_signature_and_original_spectrum_match_in_both_themes_and_readme():
         logo_paths = list(logo.iter(NS + "path"))
         header_paths = list(header.iter(NS + "path"))
         mark = logo_paths[0].get("d")
-        assert all(p.get("d") == mark for p in logo_paths[:10] + header_paths[:10])
-        assert len(logo_paths) == 11 and len(header_paths) == 12
-        assert logo_paths[10].get("d") == header_paths[10].get("d")
-        for wordmark in (logo_paths[10], header_paths[10]):
+        assert header_paths[0].get("d") == mark
+        assert len(logo_paths) == 2 and len(header_paths) == 3
+        assert logo_paths[1].get("d") == header_paths[1].get("d")
+        for wordmark in (logo_paths[1], header_paths[1]):
             assert wordmark.get("stroke") == wordmark.get("fill")
             assert wordmark.get("stroke-width") == "4"
             assert wordmark.get("stroke-linejoin") == "round"
-        paths.append((mark, logo_paths[10].get("d"), logo.get("viewBox")))
+        paths.append((mark, logo_paths[1].get("d"), logo.get("viewBox")))
     assert paths[0] == paths[1]
     icon = svg("src/dwicode/web/favicon.svg")
     assert colors(icon) == PALETTE

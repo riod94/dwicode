@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-header-dark.svg?v=dwicode-1">
-    <img src="docs/assets/readme-header-light.svg?v=dwicode-1" alt="Dwicode. Give the model a freehand!" width="640">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-header-dark.svg?v=dwicode-2">
+    <img src="docs/assets/readme-header-light.svg?v=dwicode-2" alt="Dwicode. Give the model a freehand!" width="640">
   </picture>
 </p>
 

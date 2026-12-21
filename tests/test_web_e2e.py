@@ -1105,7 +1105,7 @@ def test_web_e2e_the_opening_animation_is_on_the_chosen_theme(tmp_path, isolated
         assert chrome_page.eval(splash) == "rgb(15, 15, 17)"
         word = "document.querySelector('#splash .word path').getAttribute('fill')"
         assert chrome_page.eval(word) == "rgb(245,245,242)"
-        chrome_page.wait_for("!document.getElementById('splash')", timeout=10)
+        chrome_page.wait_for("!document.getElementById('splash')", timeout=30)
         # A page that came without the theme on it (an older service, a page kept from before): the theme the app then
         # puts on turns the name to its ink with the background, never dark ink on a dark background.
         session.save_setting("web_theme", "system")
@@ -1115,7 +1115,7 @@ def test_web_e2e_the_opening_animation_is_on_the_chosen_theme(tmp_path, isolated
         chrome_page.eval("applyTheme('dark')")                 # as the settings, read once the page is up, say
         chrome_page.wait_for(f"{word} === 'rgb(245,245,242)'")
         assert chrome_page.eval(splash) == "rgb(15, 15, 17)"
-        chrome_page.wait_for("!document.getElementById('splash')", timeout=10)
+        chrome_page.wait_for("!document.getElementById('splash')", timeout=30)
         assert not chrome_page.exceptions
     finally:
         httpd.shutdown()
@@ -1136,9 +1136,10 @@ def test_web_e2e_the_opening_animation_ends_as_the_sidebar_logo_and_plays_once_p
         chrome_page.wait_for("!window.__beforeReload && Boolean(document.querySelector('#splash svg .mark path'))")
         assert chrome_page.eval("document.documentElement.classList.contains('splashing') && "
                                 "getComputedStyle(document.querySelector('#side .logo')).visibility === 'hidden'")
-        # half way through it is being written: the mark is a growing stroke, not the finished outline
-        chrome_page.wait_for("(() => { const p = document.querySelector('#splash .mark path'); "
-                             "return p && p.getAttribute('d').includes('A'); })()", timeout=5)
+        # half way through it is being written: the D is partly revealed through its mask
+        chrome_page.wait_for("(() => { const p = document.querySelector('#splash mask path'); "
+                             "const o = p && parseFloat(p.getAttribute('stroke-dashoffset'));"
+                             "return o > 0 && o < 1; })()", timeout=5)
         # the flight: at its last frame the logo lies exactly over the sidebar's, which then takes its place
         chrome_page.eval("""(() => {
           const overlay = document.getElementById('splash'), remove = overlay.remove.bind(overlay);

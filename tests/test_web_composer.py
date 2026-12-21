@@ -98,30 +98,25 @@ def test_a_new_session_page_writes_its_logo_then_brings_in_the_lettering_and_lea
     assert page.eval("[...log.querySelectorAll('.welcome-brand img, .welcome-tagline img')]"
                      ".every(i => getComputedStyle(i).visibility === 'hidden')")
     assert page.eval("getComputedStyle(log.querySelector('.welcome-motion')).position") == "absolute"
-    # the mark is written as the opening animation writes it: the film's outline growing along its pen stroke, the
-    # lettering not yet there
+    # the D is written through its mask: the stroke grows along the centre line, the lettering not yet there
     page.eval(f"{step}(600)")
-    marks = "[...log.querySelectorAll('.welcome-brand .mark path')].map(p => p.getAttribute('d'))"
-    film = page.eval("fetch('/splash.svg').then(r => r.text()).then(s => s.match(/ d=\"([^\"]+)\"/)[1])")
-    growing = page.eval(marks)
-    assert len(set(growing)) == 1 and "A" in growing[0] and growing[0] != film
+    pen = "log.querySelector('.welcome-brand mask path')"
+    offset = pen + ".getAttribute('stroke-dashoffset')"
+    assert page.eval(f"{pen}.getAttribute('stroke-dasharray')") == "1"
+    writing = page.eval(offset)
+    assert 0 < float(writing) < 1
     line = "log.querySelector('.welcome-tagline .welcome-motion > path')"
     assert page.eval(f"{line}.style.opacity") == "0"
     # drawn again while it plays (a project chosen, then loaded): the new page goes on from there, not blank again
     page.eval("log.replaceChildren(welcome())")
     page.wait_for("log.querySelectorAll('.welcome-motion').length === 2")
-    assert page.eval(marks) == growing
-    # written, the logo's own mark comes up over it while the logo steps aside: the drawing ends as the page's image
-    still = page.eval("fetch('/logo-on-light.svg').then(r => r.text())"
-                      ".then(s => s.match(/<path[^>]* d=\"([^\"]+)\"/)[1])")
+    assert page.eval(offset) == writing
+    # written, the D is whole while the logo steps aside and the name comes in
     page.eval(f"{step}(1600)")
-    assert page.eval(marks) == [film] * 10
-    over = "log.querySelector('.welcome-brand .mark-still')"
-    assert page.eval(f"[...{over}.querySelectorAll('path')].every(p => p.getAttribute('d') === {json.dumps(still)})")
-    assert 0 < float(page.eval(f"{over}.style.opacity")) < 1
+    assert float(page.eval(offset)) == 0
+    assert 0 < float(page.eval("log.querySelector('.welcome-brand .word').style.opacity")) < 1
     # then the lettering comes in from the left behind a soft edge, as the name does
     page.eval(f"{step}(2500)")
-    assert page.eval(f"{over}.style.opacity") == "1"
     assert page.eval(f"{line}.getAttribute('mask')").startswith("url(#")
     edge = "+log.querySelector('.welcome-tagline linearGradient[id$=wipe]').getAttribute('x2')"
     middle = page.eval(edge)
@@ -141,33 +136,6 @@ def test_a_new_session_page_writes_its_logo_then_brings_in_the_lettering_and_lea
     page.eval("log.append(welcome())")
     assert page.eval("log.querySelectorAll('.welcome-motion, .writing').length") == 0
     assert not page.exceptions
-
-
-def test_the_pen_reads_outlines_itself_as_the_browser_measures_them(page):
-    # The welcome page works its pens out from the path data, not point by point from the browser, which froze the
-    # page for most of a second before the drawing began; the points must lie on the same outline.
-    result = page.eval("""Promise.all(['/splash.svg', '/welcome-tagline.svg'].map(u => fetch(u).then(r => r.text())))
-      .then(([logo, hand]) => {
-        const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
-        document.body.append(svg);
-        const outlines = [logo.match(/ d="([^"]+)"/)[1], ...hand.match(/ d="([^"]+)"/)[1].match(/M[^M]*/g)];
-        const worst = Math.max(...outlines.map(d => {        // each point against the browser's at the same length
-          const p = document.createElementNS(ns, 'path');
-          p.setAttribute('d', d);
-          svg.append(p);
-          const pts = dwicodeOutline(d, .5), L = p.getTotalLength();
-          return Math.max(...pts.map((q, i) => {
-            const r = p.getPointAtLength(i * L / pts.length);
-            return Math.hypot(r.x - q[0], r.y - q[1]);
-          }));
-        }));
-        const start = performance.now();
-        outlines.forEach(d => dwicodeOutline(d, .35));
-        svg.remove();
-        return {worst, ms: performance.now() - start, count: outlines.length};
-      })""")
-    assert result["count"] == 45 and result["worst"] < .5, result
-    assert result["ms"] < 200, result
 
 
 def test_a_steer_receipt_does_not_remove_an_earlier_queued_followup(page):

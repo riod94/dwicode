@@ -1,6 +1,5 @@
-/* The welcome page of a new session comes in as the app opens: the logo as the opening animation writes it (the mark
-   in one pen stroke, larger and alone, then stepping aside for the name, wiped in from the left), then the lettering
-   under it, wiped in the same way.
+/* The welcome page of a new session comes in as the app opens: the D is written through a mask (larger and alone),
+   then it steps aside for the name, wiped in from the left; then the lettering under it, wiped in the same way.
    The page's own images stay where they are and are only hidden while a drawing over them moves; it is taken away
    once done, so what is left is exactly the still page. */
 (function welcomeMotion() {
@@ -19,7 +18,7 @@
   const out3 = (k) => 1 - Math.pow(1 - k, 3);
   const lerp = (a, b, k) => a + (b - a) * k;
   // milliseconds: the opening animation's choreography, a little quicker, then the lettering
-  const T = { draw: [80, 1300], shift: [1050, 2150], still: [1300, 1900], word: [1400, 2500], line: [2150, 3250] };
+  const T = { draw: [80, 1300], shift: [1050, 2150], word: [1400, 2500], line: [2150, 3250] };
   let made = 0;
   /* When the animation that is playing began. The page is drawn again while it plays (a project chosen draws it at
      once and again when the project has loaded, to name it): the new page goes on from where the old one was, rather
@@ -62,41 +61,23 @@
     };
   }
 
-  /* The mark is written exactly as the opening animation writes it: the film's outline growing along its pen stroke.
-     That outline is thinner than the logo's own mark and lies wholly inside it; the logo's mark comes up over it
-     while the logo steps aside, so the drawing ends as the page's image and nothing changes when the image takes its
-     place. */
-  function logo(svg, tag, logoMark) {
+  function logo(svg, tag) {
     const mark = svg.querySelector(".mark"), word = svg.querySelector(".word");
-    const markPaths = [...mark.querySelectorAll("path")], wordPath = word.querySelector("path");
-    const pen = window.dwicodePen(markPaths[0]);
-    const still = mark.cloneNode(true);
-    for (const p of still.querySelectorAll("path")) p.setAttribute("d", logoMark);
-    still.setAttribute("class", "mark-still");
-    still.style.opacity = "0";
-    mark.after(still);
+    const pen = svg.querySelector("mask path"), wordPath = word.querySelector("path");
     const name = wiper(svg, tag, word, 150, 820, 205, 935);  // the opening animation's own numbers
     const b = mark.getBBox(), cx = b.x + b.width / 2, cy = b.y + b.height / 2;
-    const vb = svg.viewBox.baseVal, DX = vb.x + vb.width / 2 - cx, DY = 23.8, GROW = 1.34;
+    const vb = svg.viewBox.baseVal, DX = vb.x + vb.width / 2 - cx, DY = vb.y + vb.height / 2 - cy, GROW = 1.34;
     const dark = matchMedia("(prefers-color-scheme: dark)");
-    let penK = -1;
     return (t) => {
       const theme = root.dataset.theme, ink = theme === "dark" || (theme !== "light" && dark.matches)
         ? "rgb(245,245,242)" : "rgb(11,11,12)";
       wordPath.setAttribute("fill", ink);
       wordPath.setAttribute("stroke", ink);
-      const k = io3(seg(t, ...T.draw));
-      if (k !== penK) {
-        penK = k;
-        const d = pen.at(k);
-        for (const p of markPaths) p.setAttribute("d", d);
-      }
-      still.style.opacity = io3(seg(t, ...T.still)).toFixed(3);
+      pen.setAttribute("stroke-dashoffset", 1 - io3(seg(t, ...T.draw)));
       const sh = 1 - io3(seg(t, ...T.shift));
       const move = `translate(${(DX * sh).toFixed(2)} ${(DY * sh).toFixed(2)}) ` +
         `translate(${cx} ${cy}) scale(${lerp(1, GROW, sh).toFixed(4)}) translate(${-cx} ${-cy})`;
       mark.setAttribute("transform", move);
-      still.setAttribute("transform", move);
       name(out3(seg(t, ...T.word)), seg(t, T.word[0], T.word[0] + 350), 32, 23);
     };
   }
@@ -113,7 +94,7 @@
   // just written the logo itself.
   window.dwicodeWelcomeMotion = function dwicodeWelcomeMotion(box) {
     if (navigator.webdriver || matchMedia("(prefers-reduced-motion: reduce)").matches
-      || root.classList.contains("splashing") || !window.dwicodePen) return false;
+      || root.classList.contains("splashing")) return false;
     const brand = box.querySelector(".welcome-brand"), tagline = box.querySelector(".welcome-tagline");
     if (!brand) return false;
     const holders = [brand, tagline].filter(Boolean);
@@ -127,13 +108,12 @@
         h.querySelector(":scope > .welcome-motion")?.remove();
       }
     };
-    const end = tagline ? T.line[1] : Math.max(T.word[1], T.still[1]);
+    const end = tagline ? T.line[1] : T.word[1];
     setTimeout(settle, end + 4000);  // whatever goes wrong, the page is never left without its logo
-    Promise.all([load("/splash.svg"), load("/logo-on-light.svg"), tagline ? load("/welcome-tagline.svg") : null])
-      .then(([logoSrc, stillSrc, lineSrc]) => {
+    Promise.all([load("/splash.svg"), tagline ? load("/welcome-tagline.svg") : null])
+      .then(([logoSrc, lineSrc]) => {
         if (over || !box.isConnected) return settle();
-        const logoMark = stillSrc.match(/<path[^>]* d="([^"]+)"/)[1];  // the first path of the logo is its mark
-        const a = overlay(logoSrc, brand), steps = [logo(a.svg, a.tag, logoMark)];
+        const a = overlay(logoSrc, brand), steps = [logo(a.svg, a.tag)];
         if (lineSrc) {
           const b = overlay(lineSrc, tagline);
           steps.push(lettering(b.svg, b.tag));

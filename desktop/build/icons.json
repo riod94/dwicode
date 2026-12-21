@@ -1,8 +1,8 @@
 {
   "sha256": {
-    "src/dwicode/web/favicon.svg": "9a956a8d5d1e2e44d0827103d739ffe844804a8b9d3ca551fb2ac930ac84d8aa",
-    "desktop/build/icon.png": "a816643aa537e270922de28685060d959a71d5aa43bb7f72e4e242ed746fc648",
-    "desktop/build/icon-mac.png": "2fbb1d8b3ef1f93c21486af0e635e9ad31182d646907098e5a5a80390f05928e"
+    "src/dwicode/web/favicon.svg": "fa391bf0717fe45774f4183b49fcb38df7879685e90eb1e63e365f49d2780db5",
+    "desktop/build/icon.png": "28aa4bb46bbb4358ba6da2e7ec408d2dcaf0e80c1bf729f855329ec3d67663cd",
+    "desktop/build/icon-mac.png": "7b1e03bd09bad6a6750d4e9774ef5804324de0399131026740419b395521995b"
   },
   "size": 1024,
   "mac_tile": 824

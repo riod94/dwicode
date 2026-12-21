@@ -1,9 +1,4 @@
-"""The logo in a terminal: the script f drawn as one thin stroke, the name beside it and the slogan under the name.
-
-The mark is the centre line of the logo's ribbon (logo/script-f-sunset) plotted into braille cells, so it stays a
-light, hand-drawn line at any font size. The spectrum runs along the stroke as it does in the logo: from the left tip
-up over the loop, down the stem, round the lower loop and out to the right tip.
-"""
+"""Inter Bold D sampled on a 20 by 24 dot braille grid, with the sunset spectrum across it."""
 from __future__ import annotations
 
 from rich.style import Style
@@ -11,33 +6,24 @@ from rich.text import Text
 
 from dwicode import meter
 
-MARK = ["   ⢰⠋⢳",
-        "   ⢸ ⡼",
-        "   ⣼⠞⠁",
-        "⣠⠴⠚⣇⣠⠤⠖⠒⠂",
-        " ⡴⢋⡇",
-        " ⢧⡼"]
-# how far along the stroke each cell is: 0 the left tip, z the right one
-ALONG = ["   eca",
-         "   g 7",
-         "   i55",
-         "123wwxyzz",
-         " tvv",
-         " ro"]
+MARK = ["⣿⣿⣿⣿⣿⣿⣷⣦⡀",
+        "⣿⣿⡇  ⠉⠻⣿⣿⣆",
+        "⣿⣿⡇    ⢹⣿⣿",
+        "⣿⣿⡇    ⣸⣿⣿",
+        "⣿⣿⡇  ⣀⣴⣿⣿⠏",
+        "⣿⣿⣿⣿⣿⣿⡿⠟⠁"]
 WIDTH = max(len(row) for row in MARK)
 NAME = "Dwicode"
 SLOGAN = "Give the model a freehand!"
-_SCALE = "0123456789abcdefghijklmnopqrstuvwxyz"
-
 
 def mark(p: dict[str, str]) -> list[Text]:
-    """The f, a row of the terminal per entry, each padded to WIDTH."""
+    """The D, a row of the terminal per entry, each padded to WIDTH."""
     stops = meter.spectrum(p)
     rows = []
-    for cells, along in zip(MARK, ALONG):
+    for cells in MARK:
         row = Text()
-        for ch, at in zip(cells, along):
-            row.append(ch, Style(color=meter.ramp(stops, _SCALE.index(at) / (len(_SCALE) - 1))) if ch != " " else None)
+        for x, ch in enumerate(cells):
+            row.append(ch, Style(color=meter.ramp(stops, x / (WIDTH - 1))) if ch != " " else None)
         row.append(" " * (WIDTH - len(cells)))
         rows.append(row)
     return rows

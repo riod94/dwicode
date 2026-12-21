@@ -7,6 +7,7 @@ All notable changes to Dwicode are recorded here. The format follows
 ## [Unreleased]
 
 ### Changed
+- Added the Dwicode D logo to the web app, desktop icons, terminal and README.
 - Renamed the project from FreeHand to Dwicode: the package, the command, the home folder (~/.dwicode),
   the environment variables (DWICODE_*) and the update endpoints. FreeHand is a project of Microsoft Research
   (MIT); this fork is not affiliated with or endorsed by Microsoft. The original copyright notice stays in
