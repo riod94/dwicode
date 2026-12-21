@@ -26,6 +26,7 @@ from repl_driver import Driver, wait_until
 from test_mcp import STDIO_SERVER
 from dwicode import brand, meter, session, style, tui, ui
 from dwicode.runtime import auth, providers
+from dwicode.runtime.agent import Cancelled
 
 DARK, LIGHT = style.PALETTES["dark"], style.PALETTES["light"]
 GROUND = {"dark": "#0B0B0C", "light": "#F5F5F2"}                  # the logo kit's ink and paper
@@ -613,6 +614,30 @@ def test_compact_summarizes_now_keeps_the_recent_turns_and_archives_the_original
     assert len(list((drv.app.dir / "log" / "outputs").glob("compaction-*.json"))) == 1
     assert len(srv.requests) == 4                                           # three turns, then the summary
     assert not srv.requests[-1].get("tools")                               # a summary call runs no tools
+
+
+def test_compact_stops_on_esc_and_can_be_run_again(tmp_path, isolated_home, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-in-the-environment")
+    drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
+    drv.app.agent.items.append(drv.app.agent.provider.user([{"type": "input_text", "text": "hello"}]))
+    calls = []
+
+    def compact_now():
+        calls.append(1)
+        if drv.app.agent._cancel.is_set() or (len(calls) == 1 and drv.app.agent._cancel.wait(10)):
+            raise Cancelled()
+        return False
+
+    monkeypatch.setattr(drv.app.agent, "compact_now", compact_now)
+    drv.send("/compact\r")
+    wait_until(lambda: drv.app.asking == "Compacting context", what="the wait line")
+    drv.send("\x1b")
+    said(drv, "Compacting stopped; the context is unchanged.")
+    drv.send("/compact\r")                                                  # the stop must not carry into the next one
+    said(drv, "The context is unchanged: there is nothing old enough to summarize.")
+    assert len(calls) == 2
+    drv.wait_idle()
+    drv.quit()
 
 
 def test_config_sets_one_setting_and_shows_the_rest(tmp_path, isolated_home, monkeypatch):

@@ -2395,6 +2395,7 @@ class Interactive:
         if not self.agent.items:
             self.say("Nothing to compact yet.", "dim")
             return
+        self.agent.reset_cancel()                   # a run stopped with Esc must not cancel this one
         box: dict[str, Any] = {}
 
         def run() -> None:
@@ -2413,11 +2414,14 @@ class Interactive:
             if not self.wait("Compacting context", worker.join)[0]:
                 self.agent.cancel()                   # Esc: the summary is not worth waiting for
                 worker.join(10)
+                box["stopped"] = True
         if "error" in box:
             self.say(f"/compact failed: {box['error']!r}", "err")
             return
         self.renderer.spinner.stop()
-        if not box.get("done"):
+        if box.get("stopped") and not box.get("done"):
+            self.say("Compacting stopped; the context is unchanged.", "dim")
+        elif not box.get("done"):
             self.say("The context is unchanged: there is nothing old enough to summarize.", "dim")
         self.refresh()
 
