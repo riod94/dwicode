@@ -94,6 +94,8 @@ sharing.
 | `/resume` keys | Ctrl-A every folder's sessions, Ctrl-R rename, Ctrl-D delete (to `~/.dwicode/trash`) |
 | `/init`, `/review` | ask the model to write an AGENTS.md for this repository, or to review the uncommitted changes |
 | `/context` | open the model's editable transcript in `$EDITOR` |
+| `/compact` | summarize the conversation now; the recent turns are kept, the original is archived |
+| `/config` (or `/settings`) | every setting in one picker; `/config KEY VALUE` sets one |
 | `/skills` | the skills this folder's sessions are told about |
 | `/diff` | what the files changed since your last message (`/diff all`: the whole session; `/diff PATH` for one) |
 | `/undo` | restore the files to before one of your messages, one turn at a time |

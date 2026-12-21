@@ -1432,7 +1432,14 @@ class Agent:
         self.journal(kind, **fields)
         self.observe(kind, **fields)
 
-    def compact_context(self, *, force: bool = False) -> bool:
+    def compact_now(self) -> bool:
+        """Interactive, between turns: summarize the conversation now, as the person asked (raises SessionBusy
+        while another Dwicode process runs a turn of this session)."""
+        with self._session_lock():
+            self.load_transcript_if_edited(when="between turns")   # what the person edited in /context
+            return self.compact_context(force=True, reason="asked")
+
+    def compact_context(self, *, force: bool = False, reason: str | None = None) -> bool:
         opts = _compaction.settings(self.cfg)
         before = _compaction.context_tokens(self)
         # Off, compaction is still a last resort at the window's edge: a turn that overflows is lost anyway, and a
@@ -1447,7 +1454,7 @@ class Agent:
         original, original_cfg = self.items, self.cfg
         last_context, context_est = self.meta["last_context_tokens"], self.context_est
         original_sha = self.transcript_sha
-        reason = "overflow" if force else "threshold" if opts["enabled"] else "fallback"
+        reason = reason or ("overflow" if force else "threshold" if opts["enabled"] else "fallback")
         self.observe("compaction_start", tokens_before=before, reason=reason)
         summary = ""
         try:

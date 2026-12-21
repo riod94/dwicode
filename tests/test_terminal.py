@@ -587,6 +587,83 @@ def test_logout_removes_the_one_credential_or_asks_which(tmp_path, monkeypatch):
     assert "sk-openai" not in drv.out and "sk-ant" not in drv.out
 
 
+# ---- /compact and /config ----------------------------------------------------------------------------------------- #
+def test_compact_summarizes_now_keeps_the_recent_turns_and_archives_the_original(tmp_path):
+    srv = FakeResponses([[say("first answer")], [say("second answer")], [say("third answer")], [say("checkpoint")]])
+    try:
+        session.save_setting("api_base", srv.url)
+        session.save_setting("compaction", {"enabled": False, "keep_recent_tokens": 400})
+        drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
+        drv.send("/compact\r")
+        said(drv, "Nothing to compact yet.")
+        drv.turn("first request " + "x" * 4000)
+        drv.turn("second request " + "y" * 4000)
+        drv.turn("third request")
+        drv.send("/compact\r")
+        said(drv, "Context compacted as asked")
+        drv.wait_idle()
+        drv.quit()
+    finally:
+        srv.close()
+    from dwicode.runtime import compaction
+    items = json.loads((drv.app.dir / "transcript.json").read_text())["items"]
+    assert compaction.text(items[0]["content"]) == compaction.PREFIX + "checkpoint" + compaction.SUFFIX
+    assert any("third request" in str(item) for item in items[1:])
+    assert not any("x" * 4000 in str(item) for item in items)             # the long first message is gone
+    assert len(list((drv.app.dir / "log" / "outputs").glob("compaction-*.json"))) == 1
+    assert len(srv.requests) == 4                                           # three turns, then the summary
+    assert not srv.requests[-1].get("tools")                               # a summary call runs no tools
+
+
+def test_config_sets_one_setting_and_shows_the_rest(tmp_path, isolated_home, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-in-the-environment")
+    drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
+    drv.send("/config notify off\r")
+    said(drv, "notify: off")
+    assert session.load_settings()["notify"] == "off"
+    drv.send("/config notify\r")
+    said(drv, "Notify when a turn longer than 30 s ends: off")
+    drv.send("/config notify loud\r")
+    said(drv, "notify takes one of: bell, system, off")
+    drv.send("/config nothing at all\r")
+    said(drv, "/config has no setting nothing")
+    drv.send("/config mouse off\r")
+    said(drv, "mouse: off")
+    assert session.load_settings()["mouse"] is False and tui.mouse_capture[0] is False
+    drv.send("/config context_bar\r")
+    said(drv, "Context bar in the footer: the default")
+    drv.send("/config context_bar block\r")
+    said(drv, "context_bar: block")
+    assert drv.app.prompt.bar_kind == "block"
+    drv.send("/config compaction maybe\r")
+    said(drv, "compaction takes one of: off, on")
+    drv.send("/config compaction on\r")
+    said(drv, "Automatic summaries: on")
+    assert session.load_settings()["compaction"]["enabled"] is True
+    drv.send("/settings theme light\r")                                   # the alias is the same command
+    said(drv, "theme: light")
+    assert session.load_settings()["theme"] == "light" and drv.app.theme_setting == "light"
+    drv.wait_idle()
+    drv.quit()
+
+
+def test_config_picks_from_a_list_and_applies_at_once(tmp_path, isolated_home, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-in-the-environment")
+    drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
+    drv.send("/config\r")
+    wait_until(lambda: drv.app.asking == "Settings", what="the settings")
+    drv.send("show_thinking\r")                                           # the filter finds the row
+    wait_until(lambda: drv.app.asking == "Reasoning summaries", what="the second question")
+    drv.send("\x1b[B\r")                                                  # titles → full
+    said(drv, "show_thinking: full")
+    assert session.load_settings()["show_thinking"] == "full" and drv.app.renderer.thinking == "full"
+    drv.send("/config\r")
+    wait_until(lambda: drv.app.asking == "Settings", what="the settings again")
+    drv.send("\x1b")                                                      # Esc leaves everything as it was
+    drv.wait_idle()
+    drv.quit()
+
+
 # ---- commands ---------------------------------------------------------------------------------------------------- #
 def test_every_command_is_in_a_help_group_and_in_the_usage_document(tmp_path):
     names = [name for _, group in ui.COMMAND_GROUPS for name in group]

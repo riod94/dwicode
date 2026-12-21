@@ -43,6 +43,7 @@ from rich.text import Text
 from dwicode import (__version__, attachments, brand, cli, connections, export, hooks, inputs, meter, session,
                       style, tui, usercommands)
 from dwicode.runtime import auth, providers
+from dwicode.runtime import compaction as _compaction
 from dwicode.runtime.agent import Agent, Cancelled, SessionBusy, image_part, plan_signs
 from dwicode.snapshots import SnapshotConflict, SnapshotError, Snapshots
 from dwicode.terminal_theme import TerminalTheme
@@ -56,6 +57,8 @@ COMMAND_GROUPS = [
         "/copy": "copy the model's last reply (/copy 2: the one before it; /copy code: a code block in it)",
         "/fork": "copy this conversation into a new session and go on there (also /branch)",
         "/context": "open the model's editable transcript in $EDITOR",
+        "/compact": "summarize the conversation so far now, keeping the recent turns (the original is archived)",
+        "/config": "every setting in one picker; /config KEY VALUE sets one (also /settings)",
         "/thinking": "show the model's reasoning summaries (full) or leave them out",
         "/export": "save this session as a web page (or Markdown: /export notes.md)",
     }),
@@ -86,7 +89,7 @@ COMMANDS = {name: about for _, group in COMMAND_GROUPS for name, about in group.
 NEEDS_ARG = {"/rename"}
 SCROLLBACK_LINES = 5000                   # of the conversation, written to the terminal on leaving the full screen
 # the words other coding agents use for these, so that habit does not end in "no command"; not in the menu
-ALIASES = {"/exit": "/quit", "/clear": "/new", "/branch": "/fork"}
+ALIASES = {"/exit": "/quit", "/clear": "/new", "/branch": "/fork", "/settings": "/config"}
 GATEWAY_DOC = "https://github.com/riod94/dwicode/blob/main/docs/gateway.md"
 # the thread: a turn hangs off one vertical line; each step is a branch, the turn's receipt closes it
 DOT, PIPE, BRANCH, CLOSE = "●", " │", " ├─ ", " ╰─ "
@@ -119,7 +122,8 @@ NOT_VERBS = {"anything", "billing", "ceiling", "evening", "everything", "morning
 def compaction_note(data: dict[str, Any]) -> str:
     if data.get("error"):
         return "Context compaction skipped: " + str(data["error"])
-    head = "Context nearly full, compacted as a fallback" if data.get("fallback") else "Context compacted"
+    head = {"fallback": "Context nearly full, compacted as a fallback",
+            "asked": "Context compacted as asked"}.get(data.get("reason"), "Context compacted")
     return (f"{head}: {int(data.get('tokens_before') or 0):,} → "
             f"~{int(data.get('estimated_tokens_after') or 0):,} tokens; original transcript archived")
 
@@ -1272,7 +1276,19 @@ class Interactive:
     message for its next step; Esc or Ctrl-C stops the turn; Ctrl-D quits when idle."""
 
     BUSY_OK = {"/help", "/status", "/usage", "/thinking", "/theme", "/skills", "/diff", "/copy", "/quit", "/vim",
-               "/mouse"}
+               "/mouse", "/config"}
+    # what /config offers, and how a value is read: (label, choices, where the change takes effect)
+    CONFIG = (
+        ("theme", "Colours", style.THEMES, "now"),
+        ("show_thinking", "Reasoning summaries", ("titles", "full", "off"), "now"),
+        ("editor_mode", "Vim keys in the input", ("emacs", "vim"), "now"),
+        ("mouse", "Mouse capture", (True, False), "now"),
+        ("notify", "Notify when a turn longer than 30 s ends", ("bell", "system", "off"), "next turn"),
+        ("session_titles", "Name a session after its first exchange", ("auto", "off"), "new sessions"),
+        ("context_bar", "Context bar in the footer", meter.KINDS, "now"),
+        ("compaction", "Automatic summaries (enabled, threshold_tokens, reserve_tokens, keep_recent_tokens)",
+         ("off", "on"), "next start"),
+    )
 
     def __init__(self, session_dir: Path, cwd: Path, *, console: Console | None = None,
                  pt_input: Any = None, pt_output: Any = None, first: str | None = None,
@@ -2373,6 +2389,138 @@ class Interactive:
                 found.append(f"{name} saved{used}")
         return found
 
+    def compact(self) -> None:
+        """Summarize the conversation now, the way automatic compaction does when it is enabled: the recent turns
+        are kept and the original transcript is archived beside the session. Esc stops it."""
+        if not self.agent.items:
+            self.say("Nothing to compact yet.", "dim")
+            return
+        box: dict[str, Any] = {}
+
+        def run() -> None:
+            try:
+                box["done"] = self.agent.compact_now()
+            except Cancelled:
+                box["done"] = False
+            except Exception as exc:  # noqa: BLE001  -- said below; the session is left as it was
+                box["error"] = exc
+
+        if self.prompt is None:                       # no screen to keep alive (a test, a pipe)
+            run()
+        else:
+            worker = threading.Thread(target=run, name="dwicode-compact", daemon=True)
+            worker.start()
+            if not self.wait("Compacting context", worker.join)[0]:
+                self.agent.cancel()                   # Esc: the summary is not worth waiting for
+                worker.join(10)
+        if "error" in box:
+            self.say(f"/compact failed: {box['error']!r}", "err")
+            return
+        self.renderer.spinner.stop()
+        if not box.get("done"):
+            self.say("The context is unchanged: there is nothing old enough to summarize.", "dim")
+        self.refresh()
+
+    def config_value(self, key: str) -> Any:
+        if key == "compaction":
+            return "on" if self.agent.cfg.get("compaction", {}).get("enabled") else "off"
+        if key == "mouse":
+            return tui.mouse_capture[0]
+        if key == "editor_mode":
+            return "vim" if self.prompt is not None and self.prompt.vim else "emacs"
+        if key == "theme":
+            return self.theme_setting
+        if key == "show_thinking":
+            return self.renderer.thinking
+        return session.load_settings().get(key)
+
+    @staticmethod
+    def config_shown(value: Any) -> str:
+        """A setting's value as it is written and read in /config: booleans as on and off."""
+        return ("on" if value else "off") if isinstance(value, bool) else str(value)
+
+    def config_apply(self, key: str, value: Any) -> str:
+        """Save one setting and make it true at once where that is possible; returns what to say."""
+        if key == "compaction":
+            opts = dict(self.agent.cfg.get("compaction") or {})
+            opts["enabled"] = value == "on"
+            try:
+                _compaction.validate(opts)
+            except ValueError as exc:
+                return str(exc)
+            session.save_setting("compaction", opts)
+            return "Automatic summaries: on (the threshold is set in config.json; new sessions use it)" \
+                if value == "on" else "Automatic summaries: off (this session still summarizes when asked)"
+        session.save_setting(key, value)
+        if key == "theme" and value in style.PALETTES:
+            self.theme_setting = value
+            self.apply_theme(value)
+        elif key == "theme":
+            self.theme_setting = value
+            if self.terminal_theme:
+                self.terminal_theme.set_auto(value == "auto")
+                if value == "auto":
+                    self.terminal_theme.refresh()
+        elif key == "show_thinking":
+            self.renderer.thinking = value
+        elif key == "mouse":
+            tui.mouse_capture[0] = value
+        elif key == "editor_mode" and self.prompt is not None:
+            self.prompt.set_vim(value == "vim")
+        elif key == "context_bar" and self.prompt is not None:
+            self.prompt.bar_kind = value
+        self.refresh()
+        return f"{key}: {self.config_shown(value)}"
+
+    def configure(self, arg: str = "") -> None:
+        """`/config KEY VALUE` sets one setting; with no argument every setting is listed and picked from."""
+        key, _, value = arg.partition(" ")
+        value = value.strip()
+        if key:
+            entry = next((c for c in self.CONFIG if c[0] == key), None)
+            if entry is None:
+                self.say(f"/config has no setting {key}. Use one of: {', '.join(c[0] for c in self.CONFIG)}", "err")
+                return
+            name, label, choices, when = entry
+            if value == "":
+                shown = self.config_value(name)
+                self.say(f"{label}: {self.config_shown(shown) if shown is not None else 'the default'}", "dim")
+                return
+            if name == "compaction":
+                if value not in choices:
+                    self.say(f"{name} takes one of: {', '.join(choices)}", "err")
+                    return
+                try:
+                    self.say(self.config_apply(name, value))
+                except ValueError as exc:
+                    self.say(f"Not saved: {exc}", "err")
+                return
+            parsed = next((c for c in choices if self.config_shown(c).lower() == value.lower()), None)
+            if parsed is None:
+                self.say(f"{name} takes one of: {', '.join(self.config_shown(c) for c in choices)}", "err")
+                return
+            self.say(self.config_apply(name, parsed))
+            return
+        rows = [(f"{name:<17} {self.config_shown(self.config_value(name))}", f"{label} · takes effect {when}")
+                for name, label, choices, when in self.CONFIG]
+        pick = self.select("Settings", rows, filterable=True)
+        if pick is None:
+            return
+        name, label, choices, when = self.CONFIG[pick]
+        if name == "compaction":
+            try:
+                self.say(self.config_apply(name, "on" if self.config_value(name) == "off" else "off"))
+            except ValueError as exc:
+                self.say(f"Not saved: {exc}", "err")
+            return
+        current = self.config_value(name)
+        options = [(self.config_shown(c), "current" if c == current else "") for c in choices]
+        choice = self.select(label, options, initial=[c for c in choices].index(current) if current in choices else 0,
+                             filterable=False)
+        if choice is None:
+            return
+        self.say(self.config_apply(name, choices[choice]))
+
     def status(self) -> None:
         from dwicode import mcp
         m, cfg = self.agent.meta, self.agent.cfg
@@ -2537,6 +2685,10 @@ class Interactive:
             self.fork()
         elif cmd == "/status":
             self.status()
+        elif cmd == "/compact":
+            self.compact()
+        elif cmd == "/config":
+            self.configure(arg)
         elif cmd == "/context":
             editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
             path = self.dir / "transcript.json"
